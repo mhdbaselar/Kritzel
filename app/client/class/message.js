@@ -6,7 +6,7 @@
 
 "use strict";
 
-module.exports = class Message {
+export default class Message {
   /**@type {string} */
   messageType;
   /**@type {DrawAction | ChatAction} */

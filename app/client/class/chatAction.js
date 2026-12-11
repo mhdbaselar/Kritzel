@@ -4,7 +4,7 @@
  * @class ChatAction
  * @classdesc Class to represent a chat action
  */
-module.exports = class ChatAction {
+export default class ChatAction {
   /**@type {string} */
   message;
   /**@type {Date} */

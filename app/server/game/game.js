@@ -3,7 +3,7 @@
 
 const Client = require('../users/client');
 const Dictionary = require('./dictionary');
-const responseTypes = require("./../../client/class/responseTypes");
+const responseTypes = require("./../../client/class/responseTypes.json");
 const broadcastTypes = require('../broadcastTypes');
 
 const stateTypes = {

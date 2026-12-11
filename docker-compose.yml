@@ -1,10 +1,7 @@
 services:
   app:
     build: .
-    volumes:
-      - ./app:/app:cached
     ports:
       - "8123:8123"
     environment:
-      - NODE_ENV=development
-    command: ["sh", "-c", "cp /scripts/entrypoint.sh /app/entrypoint.sh && sh /app/entrypoint.sh"]
+      KRITZEL_ALLOWED_ORIGINS: ${KRITZEL_ALLOWED_ORIGINS:-}

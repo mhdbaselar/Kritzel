@@ -24,7 +24,7 @@
  * Simple Keyboard library for virtual keyboard implementation
  * @type {Object}
  */
-const Keyboard = require("simple-keyboard").default;
+import Keyboard from "simple-keyboard";
 
 // Global variables
 var chat = null;
@@ -255,7 +255,7 @@ function initializeVirtualKeyboard(chatInstance) {
 }
 
 // Export the virtual keyboard module functions
-module.exports = {
+export {
   initializeVirtualKeyboard,
   keyboard,
   showKeyboard,

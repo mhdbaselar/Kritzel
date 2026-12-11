@@ -6,7 +6,7 @@
 
 "use strict";
 
-module.exports = class DrawAction {
+export default class DrawAction {
   tool;
   x;
   y;

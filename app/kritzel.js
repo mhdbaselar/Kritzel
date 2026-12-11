@@ -2,7 +2,7 @@
 
 const TinyServer = require("./server/tinyserver");
 const ServerGame = require("./server/servergame");
-const responseTypes = require("./client/class/responseTypes");
+const responseTypes = require("./client/class/responseTypes.json");
 const port = Number(process.env.PORT || 8123);
 
 // Creates a Server (organizes WebSocketServer)

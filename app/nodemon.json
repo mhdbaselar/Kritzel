@@ -1,6 +1,0 @@
-{
-    "watch": ["**/*"],
-    "ext": "js,html,css",
-    "ignore": ["node_modules/*"],
-    "exec": "node ./kritzel.js"
-  }

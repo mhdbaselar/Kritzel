@@ -11,8 +11,8 @@ const fs = require("fs");
 const path = require("path");
 const ws = require("ws");
 const ClientList = require("./users/clientList");
-const requestTypes = require("./../client/class/requestTypes");
-const responseTypes = require("./../client/class/responseTypes");
+const requestTypes = require("./../client/class/requestTypes.json");
+const responseTypes = require("./../client/class/responseTypes.json");
 const broadcastTypes = require("./broadcastTypes");
 
 module.exports = class TinyServer {
@@ -208,12 +208,15 @@ module.exports = class TinyServer {
     let now = new Date();
     console.log(now.toLocaleString("de-DE") + ": request for " + req.url);
 
-    fs.readFile("./public/" + filePath, (err, data) => {
-      res.statusCode = 200;
+    fs.readFile(path.join(__dirname, "../dist", filePath), (err, data) => {
+      res.statusCode = err ? 404 : 200;
       switch (path.extname(filePath)) {
         case ".html":
         case ".htm":
           res.setHeader("Content-Type", "text/html");
+          break;
+        case ".js":
+          res.setHeader("Content-Type", "text/javascript");
           break;
         case ".css":
           res.setHeader("Content-Type", "text/css");

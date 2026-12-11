@@ -99,6 +99,6 @@ function setActiveButton(activeButton, buttonGroup, activeClass) {
 }
 
 // Export the functions
-module.exports = {
+export {
   initializeToolbar,
 };

@@ -17,21 +17,21 @@
 "use strict";
 
 // Import necessary modules
-const ClientGame = require("./clientgame");
-const {
+import ClientGame from "./clientgame.js";
+import {
   renderUsers,
   renderWordChoice,
   _submitUsername,
-} = require("./components/userInterface");
-const { initializeToolbar } = require("./components/toolbar");
-const { initializeChat } = require("./components/chat");
-const {
+} from "./components/userInterface.js";
+import { initializeToolbar } from "./components/toolbar.js";
+import { initializeChat } from "./components/chat.js";
+import {
   initializeVirtualKeyboard,
   hideKeyboard,
   setChatInputEditable,
   isMobile,
-} = require("./components/virtualKeyboard");
-const HexColorConverter = require("./class/hexColorConverter");
+} from "./components/virtualKeyboard.js";
+import HexColorConverter from "./class/hexColorConverter.js";
 
 /**
  * Instance of the ClientGame class.

@@ -89,4 +89,4 @@ function displayChatMessage(chatMessages, message, sender, isServerMessage = fal
   chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
-module.exports = { initializeChat, displayChatMessage };
+export { initializeChat, displayChatMessage };

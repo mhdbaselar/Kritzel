@@ -1,10 +1,10 @@
 // clientgame.js
 "use strict";
 
-const DrawAction = require("./class/drawAction");
-const Message = require("./class/message");
-const ChatAction = require("./class/chatAction");
-const {
+import DrawAction from "./class/drawAction.js";
+import Message from "./class/message.js";
+import ChatAction from "./class/chatAction.js";
+import {
   createStartGameButton,
   displayStartGameButton,
   displayChatMessage,
@@ -12,11 +12,11 @@ const {
   renderTimer,
   renderUsers,
   renderWordChoice,
-} = require("./components/userInterface");
-const HexColorConverter = require("./class/hexColorConverter");
-const requestTypes = require("./class/requestTypes");
-const responseTypes = require("./class/responseTypes");
-const Translator = require("./class/translator");
+} from "./components/userInterface.js";
+import HexColorConverter from "./class/hexColorConverter.js";
+import requestTypes from "./class/requestTypes.json";
+import responseTypes from "./class/responseTypes.json";
+import Translator from "./class/translator.js";
 
 /**
  * Instance of the HexColorConverter class.
@@ -24,7 +24,7 @@ const Translator = require("./class/translator");
  */
 const converter = new HexColorConverter();
 
-module.exports = class ClientGame {
+export default class ClientGame {
   /**@type {string} */
   #name; // user name
   #translator;
@@ -77,7 +77,7 @@ module.exports = class ClientGame {
     } else {
       // Determine WebSocket protocol based on current page protocol
       const protocol = location.protocol === "https:" ? "wss://" : "ws://";
-      this.socket = new WebSocket(protocol + location.host + location.pathname);
+      this.socket = new WebSocket(protocol + location.host + "/ws");
     }
 
     // Event handler for when the connection is opened

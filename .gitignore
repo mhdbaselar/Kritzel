@@ -1,7 +1,7 @@
 **/docker/
-**/bundle.js
 **/node_modules/
-
-### OS AND ENVIRONMENT SPECIFIC FILES ###
+**/dist/
+**/playwright-report/
+**/test-results/
 **/.DS_Store
 notes.md

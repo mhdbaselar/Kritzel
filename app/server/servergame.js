@@ -2,8 +2,8 @@
 
 const Lobby = require("./game/lobby");
 const Client = require("./users/client");
-const requestTypes = require("./../client/class/requestTypes");
-const responseTypes = require("./../client/class/responseTypes");
+const requestTypes = require("./../client/class/requestTypes.json");
+const responseTypes = require("./../client/class/responseTypes.json");
 const broadcastTypes = require("./broadcastTypes");
 
 module.exports = class ServerGame {

@@ -1,6 +1,8 @@
+import de from "../translations/de.json";
+import en from "../translations/en.json";
 "use strict";
 
-module.exports = class Translator {
+export default class Translator {
   constructor() {
     this._tokenPattern = /\{\{(\w+)\}\}/g;
     this._translations = {};
@@ -10,8 +12,8 @@ module.exports = class Translator {
   _loadTranslations() {
     try {
       this._translations = {
-        'de': require('../translations/de.json'),
-        'en': require('../translations/en.json')
+        'de': de,
+        'en': en
       };
     } catch (error) {
       console.error('Fehler beim Laden der Übersetzungen:', error);

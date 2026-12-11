@@ -234,7 +234,7 @@ function createStartGameButton(clientGame) {
 }
   */
 
-module.exports = {
+export {
   renderUsers,
   renderWordChoice,
   initializeChat,

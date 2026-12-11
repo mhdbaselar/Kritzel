@@ -4,7 +4,7 @@
  * @class HexColorConverter
  * @classdesc Class to convert HEX colors to integers and back.
  */
-module.exports = class HexColorConverter {
+export default class HexColorConverter {
   constructor() {
     /**
      * Mapping of HEX colors to integers.

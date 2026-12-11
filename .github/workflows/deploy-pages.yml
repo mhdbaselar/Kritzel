@@ -25,37 +25,23 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: app/package-lock.json
 
-      - name: Build frontend bundle
+      - name: Build frontend
         working-directory: app
-        run: |
-          set -euo pipefail
-          npm ci
-          npx browserify ./client/main.js -o ./public/bundle.js
-
-      - name: Inject runtime WebSocket config
         env:
-          KRITZEL_WS_URL: ${{ secrets.KRITZEL_WS_URL }}
+          KRITZEL_WS_URL: ${{ vars.KRITZEL_WS_URL || secrets.KRITZEL_WS_URL }}
         run: |
-          set -euo pipefail
-          if [ -n "${KRITZEL_WS_URL:-}" ]; then
-            node -e "const fs=require('fs'); const wsUrl=process.env.KRITZEL_WS_URL; fs.writeFileSync('app/public/runtime-config.js', 'window.KRITZEL_CONFIG = { wsUrl: ' + JSON.stringify(wsUrl) + ' };\\n');"
-          fi
-
-      - name: Prepare artifact
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          cp -R app/public/. dist/
+          npm ci
+          npm run build
           touch dist/.nojekyll
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: app/dist
 
   deploy:
     runs-on: ubuntu-latest

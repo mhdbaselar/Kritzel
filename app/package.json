@@ -1,17 +1,23 @@
 {
   "name": "kritzel",
   "version": "0.0.1",
-  "description": "A fun interactive guess-my-drawing-game.",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "watchify": "watchify ./client/main.js -d -o ./public/bundle.js"
-  },
-  "keywords": [],
-  "author": "Ralf Peters",
+  "description": "A multiplayer drawing and guessing game",
   "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": "^22.12.0 || >=24.0.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/build.mjs",
+    "preview": "vite preview",
+    "start": "node kritzel.js"
+  },
   "dependencies": {
-    "simple-keyboard": "^3.8.13",
-    "watchify": "^4.0.0",
-    "ws": "^8.18.0"
+    "ws": "^8.21.0",
+    "simple-keyboard": "^3.8.13"
+  },
+  "devDependencies": {
+    "vite": "^8.0.0"
   }
 }
