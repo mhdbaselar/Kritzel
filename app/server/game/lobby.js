@@ -80,20 +80,18 @@ module.exports = class Lobby {
   add(player) {
     clearTimeout(this.#deleteTimer);
     this.players.push(player);
-    this.#game.addPlayer(player);
   }
 
   /**
    * Removes an active member and schedules expiry after the last player leaves.
    * @param {Client} player Departing player.
-   * @param {boolean} retainScore Whether this is a resumable disconnect.
    * @param {function(): void} whenEmpty Called if the lobby remains empty until expiry.
    */
-  remove(player, retainScore, whenEmpty) {
+  remove(player, whenEmpty) {
     const index = this.players.indexOf(player);
     if (index === -1) return;
     this.players.splice(index, 1);
-    this.#game.removePlayer(player, retainScore);
+    this.#game.removePlayer(player);
     if (this.players.length === 0) {
       this.#deleteTimer = setTimeout(() => {
         this.#game.dispose();

@@ -12,7 +12,8 @@ module.exports = class Game {
   #board;
   #players;
   #dictionary = new Dictionary();
-  #scores = new Map();
+  /** @type {WeakMap<Client, number>} */
+  #scores = new WeakMap();
   #answers = new Map();
   #queue = [];
   #phase = 'waiting';
@@ -24,6 +25,8 @@ module.exports = class Game {
   #revealOrder = [];
   #choices = [];
   #roundResults = [];
+  /** @type {PlayerResult[]} */
+  #finalResults = [];
   #cycle = 0;
   #totalCycles = 0;
   #drawSeconds = 0;
@@ -52,12 +55,14 @@ module.exports = class Game {
    * @param {number} seconds Drawing time per turn.
    */
   start(cycles, seconds) {
-    this.#scores = new Map(this.#players.map(player => [player, 0]));
+    this.#scores = new WeakMap();
+    this.#answers.clear();
     this.#cycle = 1;
     this.#totalCycles = cycles;
     this.#drawSeconds = seconds;
     this.#queue = [...this.#players];
     this.#roundResults = [];
+    this.#finalResults = [];
     this.#word = '';
     this.#drawer = null;
     this.#board.reset();
@@ -68,21 +73,11 @@ module.exports = class Game {
   }
 
   /**
-   * Registers a score if the joining player has no score to resume.
-   * @param {Client} player Joining player.
-   */
-  addPlayer(player) {
-    if (!this.#scores.has(player)) this.#scores.set(player, 0);
-  }
-
-  /**
-   * Ends a departing drawer's stroke and releases scores that are no longer in use.
+   * Completes the departing drawer's stroke. Scores remain associated with the player session.
    * @param {Client} player Departing player.
-   * @param {boolean} retainScore Whether the transport can resume the session.
    */
-  removePlayer(player, retainScore) {
+  removePlayer(player) {
     if (player === this.#drawer) this.#board.endStroke();
-    if (!retainScore && player !== this.#drawer && !this.#answers.has(player)) this.#scores.delete(player);
   }
 
   /**
@@ -120,7 +115,7 @@ module.exports = class Game {
    * Selects the next connected drawer or advances the cycle when the queue is empty.
    */
   #nextTurn() {
-    this.#queue = this.#queue.filter(player => this.#players.includes(player));
+    while (this.#queue.length && !this.#players.includes(this.#queue[0])) this.#queue.shift();
     if (this.#queue.length === 0) {
       if (this.#cycle === this.#totalCycles || this.#players.length === 0) {
         this.#finish();
@@ -132,7 +127,6 @@ module.exports = class Game {
     }
     this.#drawer = this.#queue.shift();
     this.#word = '';
-    this.#answers.clear();
     this.#roundResults = [];
     this.#choices = this.#dictionary.getWords(3);
     this.#broadcast(responses.endRoundResultList, null);
@@ -206,11 +200,12 @@ module.exports = class Game {
       record(this.#drawer, Math.ceil(150 / guesserCount * this.#answers.size));
       this.#roundResults.sort((a, b) => b.pointsAdded - a.pointsAdded);
     }
+    this.#answers.clear();
 
     this.sendUserList();
     this.#broadcast(responses.word, this.#word);
     this.#broadcast(responses.roundResultList, this.#roundResults);
-    if (this.#cycle === this.#totalCycles && !this.#queue.some(player => this.#players.includes(player))) {
+    if (this.#cycle === this.#totalCycles && this.#queue.length === 0) {
       this.#finish();
     } else {
       this.#waitForTurn();
@@ -222,9 +217,10 @@ module.exports = class Game {
     this.#phase = 'End';
     this.#time = '';
     this.#drawer = null;
+    this.#finalResults = this.#playerResults();
     this.#sendClock();
     this.sendUserList();
-    this.#broadcast(responses.gameResultList, this.#playerResults());
+    this.#broadcast(responses.gameResultList, this.#finalResults);
   }
 
   /**
@@ -304,7 +300,7 @@ module.exports = class Game {
       this.#send(player, responses.word, this.#word);
       if (this.#roundResults.length) this.#send(player, responses.roundResultList, this.#roundResults);
     }
-    if (this.#phase === 'End') this.#send(player, responses.gameResultList, this.#playerResults());
+    if (this.#phase === 'End') this.#send(player, responses.gameResultList, this.#finalResults);
   }
 
   /**

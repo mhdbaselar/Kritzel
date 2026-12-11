@@ -56,7 +56,7 @@ module.exports = class ServerGame {
    */
   disconnect(client) {
     this.#drawAcks.delete(client);
-    this.#remove(client, true);
+    this.#remove(client);
   }
 
   /**
@@ -99,7 +99,7 @@ module.exports = class ServerGame {
         return;
       case requests.leaveLobby:
         this.#drawAcks.delete(client);
-        this.#remove(client, false);
+        this.#remove(client);
         client.setLobbyID(null);
         this.#send(client, responses.menu, null);
         return;
@@ -203,10 +203,10 @@ module.exports = class ServerGame {
     this.#send(client, responses.showLobbyContent, lobby.details(client));
   }
 
-  #remove(client, retainScore) {
+  #remove(client) {
     const lobby = this.#lobby(client);
     if (!lobby) return;
-    lobby.remove(client, retainScore, () => this.#lobbies.delete(lobby.id));
+    lobby.remove(client, () => this.#lobbies.delete(lobby.id));
     lobby.sendUserList();
     this.#sendLobbyInfo(lobby);
   }

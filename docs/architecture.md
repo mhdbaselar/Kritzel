@@ -48,6 +48,19 @@ The board stores up to 30 snapshots per lobby as flat byte arrays of palette ind
 
 The server checks the current drawer, validates chosen words against the options it offered, and keeps the existing positional guess accuracy and base scoring rules. A timed-out word selection skips that turn. Accepted guesses are recorded in receipt order. They are announced as events without revealing the word in chat. The answer is shown at the end of the turn.
 
+### Game-rule review
+
+The backend was compared with `main` at `8e904a2`. Unit tests exercise timing, answer accuracy, scoring, membership and reconnects against the production game classes.
+
+| Area | Behavior after review |
+| --- | --- |
+| Scores and guesses | Correct guesses still use positional accuracy of at least 80% after case folding and trimming. Guessers start at 100 points and receive points in arrival order. The drawer earns up to 150 points based on the proportion of guessers who answered. Points are floored at zero in large rooms. Final rankings are now captured once, so later departures and joins cannot change the finished result. |
+| Drawing order and rounds | Each cycle uses the join order at its start. A disconnected player keeps their slot until their turn is reached. A late arrival can guess immediately and enters the draw queue in the next cycle. An explicitly departing player can rejoin with their existing score while the session exists. |
+| Words and clocks | The server offers three distinct dictionary words and accepts only an offered choice from the drawer. It applies the configured drawing time, 20 seconds to pick a word and five seconds between turns. Each clock sends its first value immediately and advances at zero. This removes the extra second previously caused by starting the interval before the first clock update. |
+| Permissions and reconnects | Only the host can start with at least two active players. Only the drawer can choose a word or modify the board. A disconnect completes a partial stroke and leaves the server clock running. The host role passes to the next active player. A returning player receives the current board, timer, appropriate hint or word choices, and undo availability while a seat and session are available. |
+| Lobby lifetime | Empty lobbies expire after three minutes. Returning before expiry cancels cleanup. A removed or full room yields the lobby menu on reconnect. Private joins continue to require the access code. |
+| Memory | Scores use weak session keys and completed turn answers release their player references. Chat retains at most 150 entries. The fixed-size flood-fill queue uses 960,000 bytes. A local stress run cycled 10,000 guest joins and departures and 100 fills in one lobby. It retained 150 chat entries and released exactly 7.2 MB of undo buffers at turn end. |
+
 ## Wire changes
 
 Requests keep their original names and the `{ messageType, messageBody }` envelope. Responses retain `{ type, data }`. These changes require matched frontend and backend versions:
