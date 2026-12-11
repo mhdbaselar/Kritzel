@@ -10,6 +10,8 @@ const { readRequest } = require('./validate');
 module.exports = class ServerGame {
   #server;
   #lobbies = new Map();
+  /** @type {Map<Client, number>} */
+  #drawAcks = new Map();
   #nextLobbyId = 0;
 
   /**
@@ -23,6 +25,8 @@ module.exports = class ServerGame {
         const points = lobby.board.takePoints();
         if (points.length) this.#broadcast(lobby, responses.pointList, points);
       }
+      for (const [client, sequence] of this.#drawAcks) this.#send(client, responses.drawAck, sequence);
+      this.#drawAcks.clear();
     }, 50);
     tick.unref();
   }
@@ -32,6 +36,7 @@ module.exports = class ServerGame {
    * @param {Client} client Player session for the new socket.
    */
   connect(client) {
+    this.#drawAcks.delete(client);
     const lobby = this.#lobby(client);
     if (lobby?.players.includes(client)) {
       lobby.endStroke(client);
@@ -50,6 +55,7 @@ module.exports = class ServerGame {
    * @param {Client} client Disconnected player.
    */
   disconnect(client) {
+    this.#drawAcks.delete(client);
     this.#remove(client, true);
   }
 
@@ -92,12 +98,18 @@ module.exports = class ServerGame {
         if (!lobby) this.#joinRandom(client);
         return;
       case requests.leaveLobby:
+        this.#drawAcks.delete(client);
         this.#remove(client, false);
         client.setLobbyID(null);
         this.#send(client, responses.menu, null);
         return;
     }
 
+    if (type === requests.draw) {
+      const sequence = request.rejectedSequence ?? body?.sequence;
+      if (sequence !== undefined) this.#drawAcks.set(client, sequence);
+      if (request.rejectedSequence !== undefined) return;
+    }
     if (!lobby || !lobby.players.includes(client)) return;
     switch (type) {
       case requests.startGame:

@@ -224,6 +224,75 @@ test('keeps private invitations behind their access code and resumes the same ro
   }
 });
 
+test('previews strokes before the server sees them and removes rejected or interrupted previews', async ({ browser, page, browserName }) => {
+  const context = await browser.newContext({ locale: 'en-US' });
+  let link;
+  let hold = null;
+  await page.routeWebSocket('**/ws', socket => {
+    const server = socket.connectToServer();
+    link = { socket, server };
+    socket.onMessage(message => {
+      if (hold && JSON.parse(message).messageType === 'drawAction') hold.push(message);
+      else server.send(message);
+    });
+  });
+  try {
+    const guest = await context.newPage();
+    const room = `Pending strokes ${browserName}`;
+    await createRoom(page, 'Drawer', room);
+    await joinRoom(guest, 'Viewer', room);
+    await expect(page.locator('#room-players')).toContainText('Viewer');
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await pickWord(page);
+    const canvas = page.locator('#canvas');
+    const box = await canvas.boundingBox();
+    const black = [0, 0, 0, 255];
+    const white = [255, 255, 255, 255];
+    async function holdClick(x, color) {
+      hold = [];
+      await canvas.click({ position: { x: box.width * x / 600, y: box.height / 2 } });
+      await expect.poll(() => hold.length).toBe(2);
+      await expect.poll(() => pixel(page, x, 200)).toEqual(color);
+    }
+    function release(radius) {
+      const frames = hold;
+      hold = null;
+      for (const raw of frames) {
+        const request = JSON.parse(raw);
+        if (radius && request.messageBody.sequence) request.messageBody.thickness = radius;
+        link.server.send(JSON.stringify(request));
+      }
+    }
+
+    await holdClick(300, black);
+    expect(await pixel(guest, 300, 200)).toEqual(white);
+    release();
+    await expect.poll(() => pixel(guest, 300, 200)).toEqual(black);
+    await page.getByRole('button', { name: 'Eraser', exact: true }).click();
+    await holdClick(300, white);
+    expect(await pixel(guest, 300, 200)).toEqual(black);
+    release();
+    await expect.poll(() => pixel(guest, 300, 200)).toEqual(white);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => pixel(guest, 300, 200)).toEqual(black);
+
+    await page.getByRole('button', { name: 'Pen', exact: true }).click();
+    await holdClick(420, black);
+    release(100);
+    await expect.poll(() => pixel(page, 420, 200)).toEqual(white);
+    expect(await pixel(guest, 420, 200)).toEqual(white);
+
+    await holdClick(500, black);
+    hold = null;
+    await link.socket.close({ code: 4000, reason: 'Connection interrupted with pending preview' });
+    await expect(page.getByText('Connection and lobby restored.', { exact: true })).toBeVisible();
+    await expect.poll(() => pixel(page, 500, 200)).toEqual(white);
+    await expect.poll(() => pixel(page, 300, 200)).toEqual(black);
+  } finally {
+    await context.close();
+  }
+});
+
 test('home stays usable at every requested viewport and preserves name and language', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();

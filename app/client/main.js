@@ -70,6 +70,7 @@ function receive(message) {
   const { type, data } = message;
   if (type === responses.canvas2D) return board.snapshot(data);
   if (type === responses.pointList) return board.points(data);
+  if (type === responses.drawAck) return board.acknowledge(data);
   if (type === responses.initWhiteCanvas) return board.clear();
 
   const state = store.get();

@@ -1,5 +1,6 @@
 import { board } from '../../shared/protocol.json';
 import { displaySize, toBoardPoint } from './geometry.js';
+import { createStrokePreview } from './stroke-preview.js';
 
 const { width, height, colors } = board;
 const rgb = colors.map(color => color.slice(1).match(/.{2}/g).map(channel => parseInt(channel, 16)));
@@ -10,7 +11,7 @@ const rgb = colors.map(color => color.slice(1).match(/.{2}/g).map(channel => par
  * @typedef {{x: number, y: number, color: number}} Pixel
  * @param {HTMLCanvasElement} canvas Display canvas with a 2D context.
  * @param {function(Object): boolean} send Attempts to send a drawing command.
- * @returns {{clear: function(): void, snapshot: function(number[][]): void, points: function(Pixel[]): void, configure: function(boolean, Brush): void, command: function("clear"|"undo"): boolean}} Renderer and input controls.
+ * @returns {{clear: function(): void, snapshot: function(number[][]): void, points: function(Pixel[]): void, acknowledge: function(number): void, configure: function(boolean, Brush): void, command: function("clear"|"undo"): boolean}} Renderer and input controls.
  */
 export function createCanvas(canvas, send) {
   const logical = document.createElement('canvas');
@@ -19,8 +20,10 @@ export function createCanvas(canvas, send) {
   const buffer = logical.getContext('2d', { alpha: false });
   const display = canvas.getContext('2d', { alpha: false });
   const image = buffer.createImageData(width, height);
+  const preview = createStrokePreview(paint);
   let renderFrame = 0;
   let inputFrame = 0;
+  let sequence = 0;
   let stroke = null;
   let allowed = false;
   let tool;
@@ -31,7 +34,22 @@ export function createCanvas(canvas, send) {
       renderFrame = 0;
       display.imageSmoothingEnabled = false;
       display.drawImage(logical, 0, 0, canvas.width, canvas.height);
+      preview.paint(display, canvas.width, canvas.height);
     });
+  }
+
+  /**
+   * Queues one point and previews the corresponding segment if the socket accepted it.
+   * @param {Brush} brush Settings held for the duration of this stroke.
+   * @param {{x: number, y: number}} from Last sent point, or the same point for a new stroke.
+   * @param {{x: number, y: number}} to New point in logical pixels.
+   * @returns {boolean} Whether the point was queued.
+   */
+  function sendPoint(brush, from, to) {
+    const id = ++sequence;
+    if (!send({ ...brush, ...to, sequence: id })) return false;
+    preview.add(id, from, to, brush.tool === 'eraser' ? 0 : brush.color, brush.thickness);
+    return true;
   }
 
   /**
@@ -104,9 +122,9 @@ export function createCanvas(canvas, send) {
     cancelAnimationFrame(inputFrame);
     inputFrame = 0;
     if (!stroke?.pending) return;
-    const { x, y } = stroke.pending;
-    if (x !== stroke.last.x || y !== stroke.last.y) {
-      if (send({ ...stroke.tool, x, y })) stroke.last = { x, y };
+    const { pending, last } = stroke;
+    if (pending.x !== last.x || pending.y !== last.y) {
+      if (sendPoint(stroke.tool, last, pending)) stroke.last = pending;
     }
     stroke.pending = null;
   }
@@ -130,8 +148,12 @@ export function createCanvas(canvas, send) {
   canvas.addEventListener('pointerdown', event => {
     if (!allowed || stroke || !event.isPrimary || event.button !== 0) return;
     const point = toBoardPoint(event.clientX, event.clientY, canvas.getBoundingClientRect());
-    if (!point || !send({ ...tool, ...point })) return;
-    if (tool.tool === 'fill') return;
+    if (!point) return;
+    if (tool.tool === 'fill') {
+      if (send({ ...tool, ...point })) preview.clear();
+      return;
+    }
+    if (!sendPoint(tool, point, point)) return;
     stroke = { id: event.pointerId, tool, last: point, pending: null };
     canvas.setPointerCapture(event.pointerId);
   });
@@ -153,9 +175,12 @@ export function createCanvas(canvas, send) {
 
   clear();
   return {
-    clear, snapshot, points,
+    clear, snapshot, points, acknowledge: preview.acknowledge,
     configure(enabled, selectedTool) {
-      if (!enabled) finish(undefined, false);
+      if (!enabled) {
+        finish(undefined, false);
+        preview.clear();
+      }
       allowed = enabled;
       tool = selectedTool;
       canvas.dataset.active = String(enabled);
@@ -168,7 +193,9 @@ export function createCanvas(canvas, send) {
     command(tool) {
       if (!allowed) return false;
       finish();
-      return send({ tool });
+      if (!send({ tool })) return false;
+      preview.clear();
+      return true;
     }
   };
 }

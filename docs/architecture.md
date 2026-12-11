@@ -30,6 +30,18 @@ The server uses the existing 600 × 400 palette raster and integer line rasteriz
 
 The client retains the logical pixels in an offscreen canvas. Resizing changes the visible backing store according to the device pixel ratio and repaints the retained raster. The visible board keeps the 3:2 aspect ratio. Rendering uses the server's palette, with nearest-neighbor sampling so palette colors remain consistent across displays.
 
+For pen and eraser input, the drawer overlays recently queued segments using the same integer rasterizer as the server. The server sends a private acknowledgment after publishing its authoritative updates. That acknowledgment retires the corresponding preview, including for a rejected request. The client also drops previews on disconnect, loss of permission, and when it queues fill, clear or undo. Pending previews expire after 1.5 seconds and have a fixed size limit. Viewers only receive the server raster.
+
+Headless Chromium, on a local production build with two player contexts and symmetric WebSocket delays, gave these median times from pointer-down to the first changed pixel on the drawer's canvas. Each setting used seven samples. The interval includes animation-frame sampling.
+
+| Simulated round trip | Server raster only | With preview |
+| --- | ---: | ---: |
+| 50 ms | 96 ms | 30 ms |
+| 100 ms | 145 ms | 15 ms |
+| 200 ms | 247 ms | 14 ms |
+
+For a 600 × 400 diagonal erase on a filled board, the median of 21 local samples after six warm-up runs fell from 3.17 to 1.40 ms for radius 15 and from 7.24 to 2.05 ms for radius 25. Tests against the former rasterizer matched all 35 combinations of sampled segments and radii. These timings describe the tested machine and workload.
+
 The trash button sends a clear immediately. The server stores one undo snapshot for each completed pen or eraser stroke, fill, or clear that changes pixels. Undo restores the entire previous raster, drops any queued pixel deltas, and sends the restored board to all connected players. The current drawer can use the toolbar or Ctrl+Z / Cmd+Z outside editable fields. Both clear and undo go through the same server-side drawing permission check.
 
 The board stores up to 30 snapshots per lobby as flat byte arrays of palette indices. Each snapshot uses 240,000 bytes for the 600 × 400 board. The history uses at most 7.2 MB for stored actions, plus up to 240,000 bytes for an active stroke, excluding object overhead. A stroke captures the board on its first pixel change, so later pointer events reuse that snapshot. Full snapshots make large fills and clears straightforward to reverse. Small marks cost the same storage as large ones. The server discards the history when the turn ends.
@@ -46,6 +58,7 @@ Requests keep their original names and the `{ messageType, messageBody }` envelo
 - Reconnect snapshots include the active clock, role-appropriate word data and available results. Image payloads keep the `pl`, `2d` and `initWhiteCanvas` formats.
 - `drawAction` accepts the new `undo` tool. A successful undo broadcasts the existing `2d` snapshot. The new `undoAvailable` boolean tells the drawer when the history is available, including after reconnect. The clear request and its `initWhiteCanvas` response keep their formats.
 - The `thickness` field still carries a radius in logical pixels. The server validates it against the tool-specific options in `protocol.json`. Older frontends may send radii outside the accepted ranges, so release the updated frontend and backend together.
+- Pen and eraser points may carry a positive integer `sequence`. The server responds to the sender with `drawAck` for the latest processed sequence after flushing any pixel deltas, even when a tagged command was rejected. The field is optional for clients without a preview.
 
 ## Artwork
 

@@ -42,6 +42,14 @@ describe('input validation', () => {
     expect(validDraw({ ...point, tool: 'eraser', thickness: 5 })).toBe(true);
     expect(validDraw({ ...point, tool: 'eraser', thickness: 25 })).toBe(true);
   });
+
+  it('lets the server retire a tagged prediction when it rejects the drawing request', () => {
+    const body = { tool: 'pen', x: 10, y: 10, color: 1, thickness: 25, sequence: 12 };
+    expect(readRequest(JSON.stringify({ messageType: requests.draw, messageBody: body })))
+      .toEqual({ type: requests.draw, rejectedSequence: 12 });
+    expect(validDraw({ ...body, thickness: 3, sequence: -1 })).toBe(false);
+    expect(validDraw({ ...body, thickness: 3 })).toBe(true);
+  });
 });
 
 describe('board', () => {

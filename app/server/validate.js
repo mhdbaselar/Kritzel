@@ -13,6 +13,7 @@ const color = (value) => integer(value, 0, board.colors.length - 1);
 function validDraw(action) {
   if (!record(action)) return false;
   const { tool, x, y, thickness } = action;
+  if (action.sequence !== undefined && !integer(action.sequence, 1, Number.MAX_SAFE_INTEGER)) return false;
   if (tool === 'clear' || tool === 'undo') return true;
   const onBoard = integer(x, 0, board.width - 1) && integer(y, 0, board.height - 1);
   if (tool === 'fill') return onBoard && color(action.color);
@@ -50,7 +51,7 @@ const withoutBody = new Set([
 /**
  * Parses a WebSocket request without allowing malformed input to escape as an exception.
  * @param {string|Buffer} raw Text frame received by ws.
- * @returns {{type: string, body?: *}|{error: string}|null} Action, form error, or ignored input.
+ * @returns {{type: string, body?: *, rejectedSequence?: number}|{error: string}|null} Action, tagged rejection, form error, or ignored input.
  */
 function readRequest(raw) {
   let parsed;
@@ -65,7 +66,8 @@ function readRequest(raw) {
 
   switch (type) {
     case requests.draw:
-      return validDraw(body) ? { type, body } : null;
+      if (validDraw(body)) return { type, body };
+      return integer(body?.sequence, 1, Number.MAX_SAFE_INTEGER) ? { type, rejectedSequence: body.sequence } : null;
     case requests.setWord:
       return text(body, limits.word) ? { type, body } : null;
     case requests.setName:

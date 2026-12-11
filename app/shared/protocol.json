@@ -30,6 +30,7 @@
     "chatMsgList": "chatMsgList",
     "clock": "clock",
     "drawPermission": "drawPermission",
+    "drawAck": "drawAck",
     "undoAvailable": "undoAvailable",
     "roundResultList": "roundResultList",
     "endRoundResultList": "endRoundResultList",
