@@ -85,7 +85,7 @@ export function updateFromMessage(state, message) {
       return patch;
     }
     case types.wordChoiceList:
-      return { choices: data, word: '' };
+      return { choices: data, word: '', ...(data.length ? { panel: 'game' } : {}) };
     case types.removeWordChoiceList:
       return { choices: [] };
     case types.choosingWordNotification:

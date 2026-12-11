@@ -14,7 +14,7 @@ flowchart LR
   Raster --> Canvas[Visible canvas]
 ```
 
-The views are home, lobby list, lobby creation, waiting room, game, turn results, and final results. Turn results appear on the board between turns. On narrow screens the game controls switch between the board, chat and players. Guessers can use their chat input below the board. The header displays the hint and timer as the player scrolls.
+The views are home, lobby list, lobby creation, waiting room, game, turn results, and final results. Turn results appear on the board between turns. On narrow screens the game controls switch between the board, chat and players. Receiving word choices switches to the board and focuses the picker, including when a drawer reconnects during word selection. The chat form keeps its draft across those panel changes. Guessers can use their chat input below the board. The header displays the hint and timer as the player scrolls.
 
 ## Joining and reconnecting
 

@@ -52,7 +52,12 @@ export function renderGame(state, previous, t, selectWord) {
       button.addEventListener('click', () => selectWord(word));
       return button;
     }));
-    if (!picker.hidden && !previous.choices?.length && state.view === 'game') byId('word-picker-heading').focus();
+  }
+  const choicesOpened = !previous.choices?.length || previous.connection !== 'connected' || previous.view !== 'game';
+  if (!picker.hidden && state.connection === 'connected' && state.view === 'game' && choicesOpened) {
+    const heading = byId('word-picker-heading');
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'nearest' });
   }
 
   if (state.word !== previous.word || state.roundResults !== previous.roundResults ||

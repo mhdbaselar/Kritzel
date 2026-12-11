@@ -43,6 +43,14 @@ describe('network messages', () => {
 });
 
 describe('game state and translations', () => {
+  it('switches to the board for a word choice and keeps the selected panel on timer updates', () => {
+    const state = initialState({ view: 'game', panel: 'chat', phase: 'Word' });
+    const clock = { type: responses.clock, data: { timetype: 'Word', time: 12 } };
+    expect(updateFromMessage(state, clock)).not.toHaveProperty('panel');
+    expect(updateFromMessage(state, { type: responses.wordChoiceList, data: ['Eichhörnchen'] }))
+      .toMatchObject({ panel: 'game', choices: ['Eichhörnchen'] });
+  });
+
   it('updates individual fields and preserves the chat when the clock ticks', () => {
     const store = createStore(initialState({ phase: 'Draw', canDraw: true }));
     const events = [];

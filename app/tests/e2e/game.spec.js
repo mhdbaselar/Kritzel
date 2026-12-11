@@ -57,6 +57,11 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2, locale: 'en-US' });
   try {
     const guest = await phone.newPage();
+    let guestSocket;
+    await guest.routeWebSocket('**/ws', socket => {
+      guestSocket = socket;
+      socket.connectToServer();
+    });
     await createRoom(page, 'Alex', room);
     await joinRoom(guest, 'Sami', room);
     await expect(guest.getByRole('heading', { name: room })).toBeVisible();
@@ -130,7 +135,23 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
     await expect(page.locator('#round-scores')).toContainText('+150 Points');
     await expect(page.locator('#round-scores')).toContainText('+100 Points');
 
+    await guest.locator('[data-nav="chat"]').click();
+    await guest.setViewportSize({ width: 320, height: 410 });
+    await draft.fill('Draft for the next turn');
+    await expect(guest.locator('[data-nav="chat"]')).toHaveAttribute('aria-current', 'true');
+    await expect(guest.getByRole('heading', { name: 'Pick a word' })).toBeVisible();
+    await expect(guest.locator('[data-nav="game"]')).toHaveAttribute('aria-current', 'true');
+    await expect(guest.getByRole('heading', { name: 'Pick a word' })).toBeFocused();
+    await guestSocket.close({ code: 4000, reason: 'Reconnect during word selection' });
+    await expect(guest.getByText('Connection and lobby restored.', { exact: true })).toBeVisible();
+    await expect(guest.getByRole('heading', { name: 'Pick a word' })).toBeFocused();
+
+    await guest.setViewportSize({ width: 320, height: 568 });
     const secondWord = await pickWord(guest);
+    await guest.locator('[data-nav="chat"]').click();
+    await expect(draft).toHaveValue('Draft for the next turn');
+    await guest.locator('[data-nav="game"]').click();
+    await noOverflow(guest);
     const undo = guest.getByRole('button', { name: 'Undo', exact: true });
     await expect(undo).toBeDisabled();
     const mobileBox = await guest.locator('#canvas').boundingBox();

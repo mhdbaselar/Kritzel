@@ -33,6 +33,7 @@ body:has(.game-view:not([hidden])) .header-inner { max-width: 104rem; }
 .board-overlay { position: absolute; inset: .4rem; display: flex; flex-direction: column; justify-content: safe center; align-items: center; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; padding: .65rem; gap: .5rem; }
 .board-overlay .actions { justify-content: center; }
 .board-overlay .button { overflow-wrap: anywhere; }
+#word-picker-heading { scroll-margin-block: 6rem 3.5rem; }
 .board-overlay .result-list { width: min(100%, 28rem); margin: 0; }
 .round-results p { color: var(--muted); }
 .toolbar { display: grid; gap: .4rem; padding: .4rem; width: 100%; }
