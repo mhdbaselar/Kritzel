@@ -11,12 +11,15 @@ export function initChat(send, onSendFailure) {
   const feed = byId('chat-feed');
   const form = byId('chat-form');
   const submit = form.querySelector('button');
+  const viewport = window.visualViewport;
   let composing = false;
   let pending = null;
   let follow = true;
 
   input.addEventListener('compositionstart', () => { composing = true; });
   input.addEventListener('compositionend', () => { composing = false; });
+  input.addEventListener('focus', revealInput);
+  (viewport || window).addEventListener('resize', revealInput);
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter' && (composing || event.isComposing || event.keyCode === 229)) event.preventDefault();
   });
@@ -47,6 +50,20 @@ export function initChat(send, onSendFailure) {
 
   function scroll() {
     if (follow && feed.clientHeight) feed.scrollTop = feed.scrollHeight;
+  }
+
+  /**
+   * Keeps the focused composer reachable when a mobile keyboard shrinks the visual viewport.
+   */
+  function revealInput() {
+    if (document.activeElement !== input) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement !== input || !input.getClientRects().length) return;
+      const { top, bottom } = input.getBoundingClientRect();
+      const visibleTop = viewport?.offsetTop ?? 0;
+      const visibleBottom = visibleTop + (viewport?.height ?? window.innerHeight);
+      if (top < visibleTop + 8 || bottom > visibleBottom - 8) input.scrollIntoView({ block: 'center' });
+    });
   }
 
   /**

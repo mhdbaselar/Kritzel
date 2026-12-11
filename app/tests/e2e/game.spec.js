@@ -58,11 +58,22 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
   try {
     const guest = await phone.newPage();
     let guestSocket;
+    let insertLongChoice = true;
     await guest.routeWebSocket('**/ws', socket => {
       guestSocket = socket;
-      socket.connectToServer();
+      const server = socket.connectToServer();
+      server.onMessage(raw => {
+        const message = JSON.parse(raw);
+        if (insertLongChoice && message.type === 'wordChoicesList') {
+          message.data[0] = 'Windschutzscheibe';
+          insertLongChoice = false;
+          socket.send(JSON.stringify(message));
+        } else {
+          socket.send(raw);
+        }
+      });
     });
-    await createRoom(page, 'Alex', room);
+    await createRoom(page, 'SuperLangerSpielname', room);
     await joinRoom(guest, 'Sami', room);
     await expect(guest.getByRole('heading', { name: room })).toBeVisible();
     await expect(guest.getByRole('button', { name: 'Start game' })).toBeHidden();
@@ -115,6 +126,8 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
       await guest.setViewportSize({ width, height });
       await noOverflow(guest);
       await expect(guest.getByRole('timer')).toBeVisible();
+      await expect(guest.locator('#game-prompt')).toContainText('SuperLangerSpielname');
+      await expect(guest.locator('#game-hint')).toBeVisible();
       await expect(guest.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
       await expect(guest.locator('#chat-input')).toHaveValue('Grüße 👋');
       await expect.poll(() => pixel(guest, 210, 100)).toEqual([0, 0, 0, 255]);
@@ -136,10 +149,14 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
     await expect(page.locator('#round-scores')).toContainText('+100 Points');
 
     await guest.locator('[data-nav="chat"]').click();
+    await draft.focus();
     await guest.setViewportSize({ width: 320, height: 410 });
     await draft.fill('Draft for the next turn');
+    await expect(draft).toBeInViewport();
     await expect(guest.locator('[data-nav="chat"]')).toHaveAttribute('aria-current', 'true');
     await expect(guest.getByRole('heading', { name: 'Pick a word' })).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Windschutzscheibe' })).toBeVisible();
+    await noOverflow(guest);
     await expect(guest.locator('[data-nav="game"]')).toHaveAttribute('aria-current', 'true');
     await expect(guest.getByRole('heading', { name: 'Pick a word' })).toBeFocused();
     await guestSocket.close({ code: 4000, reason: 'Reconnect during word selection' });
@@ -151,7 +168,19 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
     await guest.locator('[data-nav="chat"]').click();
     await expect(draft).toHaveValue('Draft for the next turn');
     await guest.locator('[data-nav="game"]').click();
-    await noOverflow(guest);
+    for (const [width, height] of [[320, 568], [844, 390]]) {
+      await guest.setViewportSize({ width, height });
+      await noOverflow(guest);
+      const boardBox = await guest.locator('#canvas').boundingBox();
+      expect(boardBox.width / boardBox.height).toBeCloseTo(1.5, 2);
+      expect(boardBox.width).toBeGreaterThan(220);
+      for (const name of ['Pen', 'Eraser', 'Fill', 'Undo', 'Clear canvas', 'Black']) {
+        const box = await guest.getByRole('button', { name, exact: true }).boundingBox();
+        expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
+        expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
+      }
+    }
+    await guest.setViewportSize({ width: 320, height: 568 });
     const undo = guest.getByRole('button', { name: 'Undo', exact: true });
     await expect(undo).toBeDisabled();
     const mobileBox = await guest.locator('#canvas').boundingBox();
@@ -172,6 +201,7 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
     await chat(page, secondWord, true);
     await expect(page.getByRole('heading', { name: 'Game results' })).toBeVisible();
     await expect(guest.getByRole('heading', { name: 'Game results' })).toBeVisible();
+    await noOverflow(guest);
     await expect(guest.locator('#final-scores').getByText('250 Points')).toHaveCount(2);
     await guest.getByRole('button', { name: 'Back to waiting room' }).click();
     await guest.getByRole('button', { name: 'Leave lobby' }).click();

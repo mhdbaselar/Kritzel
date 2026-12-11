@@ -32,13 +32,14 @@ body:has(.game-view:not([hidden])) .header-inner { max-width: 104rem; }
 #canvas[data-active="true"] { cursor: crosshair; touch-action: none; }
 .board-overlay { position: absolute; inset: .4rem; display: flex; flex-direction: column; justify-content: safe center; align-items: center; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; padding: .65rem; gap: .5rem; }
 .board-overlay .actions { justify-content: center; }
-.board-overlay .button { overflow-wrap: anywhere; }
+.board-overlay .button { max-width: 100%; overflow-wrap: anywhere; }
 #word-picker-heading { scroll-margin-block: 6rem 3.5rem; }
 .board-overlay .result-list { width: min(100%, 28rem); margin: 0; }
 .round-results p { color: var(--muted); }
 .toolbar { display: grid; gap: .4rem; padding: .4rem; width: 100%; }
 .tool-group, .tool-row { display: flex; flex-wrap: wrap; gap: .25rem; }
 .tool-row { justify-content: space-between; }
+.tool-row .button { min-inline-size: var(--control); }
 .tool-row select { max-width: 100%; padding-inline: .4rem; font-size: .88rem; }
 .palette { justify-content: flex-start; }
 .swatch { flex: 0 0 2.75rem; min-height: 2.75rem; border: 1px solid transparent; border-radius: .75rem; background: transparent; padding: 0; display: grid; place-items: center; }
@@ -67,6 +68,9 @@ body:has(.game-view:not([hidden])) .header-inner { max-width: 104rem; }
 .game-nav { position: sticky; z-index: 1; bottom: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; background: var(--bg); padding-block: .3rem max(.3rem, env(safe-area-inset-bottom)); }
 @media (max-width: 63.99rem) {
   .game-view { min-height: calc(100dvh - 4.65rem); grid-template-rows: auto minmax(0, 1fr) auto; align-items: start; }
+  .game-layout[data-panel="chat"] .chat-feed { height: clamp(5rem, min(49dvh, calc(100dvh - 16rem)), 36rem); }
+  .chat-form input { scroll-margin-block: 6rem 4rem; }
+  .game-view:has(.chat-form input:focus) .game-nav { position: static; }
 }
 @media (max-width: 26.5rem) {
   .palette { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
