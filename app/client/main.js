@@ -48,7 +48,7 @@ const renderShell = initShell(language => {
   store.update({ language });
 }, () => navigate('home'), () => connection.connect());
 const board = createCanvas(byId('canvas'), action => connection.send(requests.draw, action));
-const renderToolbar = initToolbar(tool => store.update({ tool: { ...store.get().tool, ...tool } }), board.command);
+const renderToolbar = initToolbar(tool => store.update({ tool: { ...store.get().tool, ...tool } }), board.command, t);
 const chat = initChat(message => send(requests.addChatMsg, { message }), () => notify('requestTimeout'));
 
 username.value = store.get().username;
@@ -288,8 +288,11 @@ function render(state, previous = {}) {
 
   const canDraw = state.connection === 'connected' && state.canDraw;
   const drawingChanged = state.canDraw !== previous.canDraw || state.tool !== previous.tool || connectionChanged;
-  if (drawingChanged) board.configure(canDraw, state.tool);
-  if (drawingChanged || state.canUndo !== previous.canUndo) {
+  if (drawingChanged) {
+    const { tool, color, sizes } = state.tool;
+    board.configure(canDraw, { tool, color, thickness: sizes[tool] ?? sizes.pen });
+  }
+  if (drawingChanged || languageChanged || state.canUndo !== previous.canUndo) {
     renderToolbar(state.tool, canDraw, state.canUndo);
   }
   renderGame(state, previous, t, word => send(requests.setWord, word));

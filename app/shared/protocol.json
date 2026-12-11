@@ -58,11 +58,14 @@
       "#ff00ff",
       "#00ffff"
     ],
-    "sizes": [
-      2,
-      3,
-      6
-    ]
+    "sizes": {
+      "pen": [1, 3, 6, 10],
+      "eraser": [5, 10, 15, 25]
+    },
+    "defaultSizes": {
+      "pen": 3,
+      "eraser": 15
+    }
   },
   "limits": {
     "name": 20,

@@ -25,17 +25,42 @@ describe('input validation', () => {
       .toEqual({ type: requests.setName, body: 'Änne 🖍️' });
     expect(validDraw({ tool: 'pen', x: 599, y: 399, color: 7, thickness: 6 })).toBe(true);
     expect(validDraw({ tool: 'eraser', x: null, y: null })).toBe(true);
-    expect(validDraw({ tool: 'pen', x: 600, y: 0, color: 1, thickness: 2 })).toBe(false);
-    expect(validDraw({ tool: 'pen', x: null, y: 1, color: 1, thickness: 2 })).toBe(false);
-    expect(validDraw({ tool: 'pen', x: 5, y: 1, color: 8, thickness: 2 })).toBe(false);
+    expect(validDraw({ tool: 'pen', x: 600, y: 0, color: 1, thickness: 3 })).toBe(false);
+    expect(validDraw({ tool: 'pen', x: null, y: 1, color: 1, thickness: 3 })).toBe(false);
+    expect(validDraw({ tool: 'pen', x: 5, y: 1, color: 8, thickness: 3 })).toBe(false);
     expect(validDraw({ tool: 'pen', x: 5, y: 1, color: 1, thickness: 8 })).toBe(false);
     expect(validDraw({ tool: 'undo' })).toBe(true);
     expect(readRequest('null')).toBeNull();
     expect(readRequest('{')).toBeNull();
   });
+
+  it('uses separate pen and eraser radii and ignores the selected color for erasing', () => {
+    const point = { x: 50, y: 50 };
+    expect(validDraw({ ...point, tool: 'pen', thickness: 10, color: 2 })).toBe(true);
+    expect(validDraw({ ...point, tool: 'pen', thickness: 25, color: 2 })).toBe(false);
+    expect(validDraw({ ...point, tool: 'eraser', thickness: 3 })).toBe(false);
+    expect(validDraw({ ...point, tool: 'eraser', thickness: 5 })).toBe(true);
+    expect(validDraw({ ...point, tool: 'eraser', thickness: 25 })).toBe(true);
+  });
 });
 
 describe('board', () => {
+  it('erases circular spans at the selected radius and clips large brushes at the edges', () => {
+    const board = new Board(80, 60, 0);
+    board.fill(0, 0, 2);
+    board.erase(10, 10, 5);
+    board.endStroke();
+    board.erase(65, 20, 25);
+    board.endStroke();
+
+    expect(board.getBoard()[10].slice(5, 16)).toEqual([2, ...Array(9).fill(0), 2]);
+    expect(board.getBoard()[20][40]).toBe(2);
+    expect(board.getBoard()[20].slice(41)).toEqual(Array(39).fill(0));
+    expect(board.getBoard()[0][79]).toBe(0);
+    expect(board.undo()).toBe(true);
+    expect(board.getBoard()[0][79]).toBe(2);
+  });
+
   it('keeps strokes separate and deduplicates changed pixels', () => {
     const board = new Board(20, 12, 0);
     board.draw(1, 2, 1, 2);
@@ -138,7 +163,7 @@ describe('game rules', () => {
     vi.advanceTimersByTime(5000);
     const [, , words] = server.send.mock.calls.find(([, type]) => type === responses.wordChoiceList);
     lobby.setWord(words[0], host);
-    lobby.draw(host, { tool: 'pen', x: 12, y: 12, color: 1, thickness: 2 });
+    lobby.draw(host, { tool: 'pen', x: 12, y: 12, color: 1, thickness: 3 });
     lobby.endStroke(guest);
     expect(lobby.board.canUndo).toBe(false);
     lobby.endStroke(host);

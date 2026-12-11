@@ -35,7 +35,7 @@
   "chatEmpty": "Messages and guesses will appear here.", "chatInput": "Enter a message",
   "guessInput": "Enter a guess", "send": "Send", "you": "You", "guessedSelf": "You guessed it!",
   "guessedPlayer": "{name} guessed the word.", "chatRejected": "This message could not be sent during the current turn.", "chatLocked": "You guessed it. You can chat again on the next turn.",
-  "tools": "Tools", "colors": "Colors", "size": "Brush size", "sizeSmall": "Thin", "sizeMedium": "Medium", "sizeLarge": "Thick",
+  "tools": "Tools", "colors": "Colors", "penSize": "Pen radius", "eraserSize": "Eraser radius",
   "pen": "Pen", "eraser": "Eraser", "fill": "Fill", "clear": "Clear canvas", "undo": "Undo",
   "white": "White", "black": "Black", "red": "Red", "green": "Green", "blue": "Blue", "yellow": "Yellow", "magenta": "Magenta", "cyan": "Cyan",
   "roundResults": "Round results", "revealedWord": "The word was: {word}", "finalResults": "Game results",

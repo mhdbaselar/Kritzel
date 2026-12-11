@@ -35,7 +35,7 @@
   "chatEmpty": "Hier erscheinen Nachrichten und Antworten.", "chatInput": "Nachricht eingeben",
   "guessInput": "Antwort eingeben", "send": "Senden", "you": "Du", "guessedSelf": "Richtig geraten!",
   "guessedPlayer": "{name} hat den Begriff erraten.", "chatRejected": "Diese Nachricht konnte im aktuellen Zug nicht gesendet werden.", "chatLocked": "Richtig geraten. Im nächsten Zug kannst du wieder schreiben.",
-  "tools": "Werkzeuge", "colors": "Farben", "size": "Stiftgröße", "sizeSmall": "Dünn", "sizeMedium": "Mittel", "sizeLarge": "Dick",
+  "tools": "Werkzeuge", "colors": "Farben", "penSize": "Stiftradius", "eraserSize": "Radierradius",
   "pen": "Stift", "eraser": "Radierer", "fill": "Füllen", "clear": "Zeichenfläche löschen", "undo": "Rückgängig",
   "white": "Weiß", "black": "Schwarz", "red": "Rot", "green": "Grün", "blue": "Blau", "yellow": "Gelb", "magenta": "Magenta", "cyan": "Cyan",
   "roundResults": "Rundenergebnis", "revealedWord": "Gesuchter Begriff: {word}", "finalResults": "Spielergebnis",

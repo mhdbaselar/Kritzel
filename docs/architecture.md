@@ -45,6 +45,7 @@ Requests keep their original names and the `{ messageType, messageBody }` envelo
 - Player entries include the host flag. Chat includes `own` and `kind`, and the sender receives an acknowledgment through the same response type. An `error` response can report a rejected start or chat action.
 - Reconnect snapshots include the active clock, role-appropriate word data and available results. Image payloads keep the `pl`, `2d` and `initWhiteCanvas` formats.
 - `drawAction` accepts the new `undo` tool. A successful undo broadcasts the existing `2d` snapshot. The new `undoAvailable` boolean tells the drawer when the history is available, including after reconnect. The clear request and its `initWhiteCanvas` response keep their formats.
+- The `thickness` field still carries a radius in logical pixels. The server validates it against the tool-specific options in `protocol.json`. Older frontends may send radii outside the accepted ranges, so release the updated frontend and backend together.
 
 ## Artwork
 

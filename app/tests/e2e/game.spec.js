@@ -72,6 +72,21 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
     await page.mouse.up();
     await expect.poll(() => pixel(guest, 210, 100)).toEqual([0, 0, 0, 255]);
 
+    await page.getByLabel('Pen radius').selectOption('10');
+    await page.getByRole('button', { name: 'Eraser', exact: true }).click();
+    await expect(page.getByLabel('Eraser radius')).toHaveValue('15');
+    await page.getByLabel('Eraser radius').selectOption('25');
+    await page.getByRole('button', { name: 'Pen', exact: true }).click();
+    await expect(page.getByLabel('Pen radius')).toHaveValue('10');
+    await page.getByRole('button', { name: 'Eraser', exact: true }).click();
+    await expect(page.getByLabel('Eraser radius')).toHaveValue('25');
+    await page.getByRole('button', { name: 'Blue', exact: true }).click();
+    await canvas.click({ position: { x: box.width * .35, y: box.height * .25 } });
+    await expect.poll(() => pixel(guest, 210, 100)).toEqual([255, 255, 255, 255]);
+    await expect.poll(() => pixel(guest, 175, 100)).toEqual([0, 0, 0, 255]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => pixel(guest, 210, 100)).toEqual([0, 0, 0, 255]);
+
     await page.getByRole('button', { name: 'Red', exact: true }).click();
     await page.getByRole('button', { name: 'Fill', exact: true }).click();
     await canvas.click({ position: { x: 10, y: 10 } });

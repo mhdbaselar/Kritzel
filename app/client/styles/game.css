@@ -92,3 +92,7 @@ body:has(.game-view:not([hidden])) .header-inner { max-width: 104rem; }
   .chat-feed, .game-layout[data-panel="chat"] .chat-feed { flex: 1; height: max(12rem, calc(100dvh - 19rem)); }
   .players-list { max-height: max(12rem, calc(100dvh - 19.5rem)); }
 }
+
+.brush-control { display: flex; align-items: center; gap: .35rem; }
+.brush-preview { display: grid; place-items: center; width: 1.25rem; height: 1.25rem; }
+.brush-preview::before { content: ''; width: var(--brush-preview); height: var(--brush-preview); border-radius: 50%; background: var(--ink); }

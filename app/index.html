@@ -145,12 +145,11 @@
                   <button type="button" class="button small" data-tool="eraser" data-i18n="eraser"></button>
                   <button type="button" class="button small" data-tool="fill" data-i18n="fill"></button>
                 </div>
-                <label class="sr-only" for="brush-size" data-i18n="size"></label>
-                <select id="brush-size">
-                  <option value="2" data-i18n="sizeSmall"></option>
-                  <option value="3" data-i18n="sizeMedium"></option>
-                  <option value="6" data-i18n="sizeLarge"></option>
-                </select>
+                <div class="brush-control" id="brush-control">
+                  <label class="sr-only" for="brush-size" id="brush-size-label"></label>
+                  <span class="brush-preview" id="brush-preview" aria-hidden="true"></span>
+                  <select id="brush-size"></select>
+                </div>
                 <div class="tool-group">
                   <button type="button" class="button icon" id="undo" data-label-key="undo" data-title-key="undo" aria-keyshortcuts="Control+Z Meta+Z" disabled>
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -1,3 +1,5 @@
+const { createRasterizer } = require('../../shared/raster.mjs');
+
 const undoLimit = 30;
 
 /**
@@ -13,6 +15,7 @@ module.exports = class Board {
   #previousPoint = null;
   #points = new Map();
   #fillQueue;
+  #rasterize;
   /** @type {Uint8Array[]} */
   #undo = [];
   /** @type {Uint8Array|null} */
@@ -28,6 +31,7 @@ module.exports = class Board {
     this.#width = width;
     this.#height = height;
     this.#initialColor = initialColor;
+    this.#rasterize = createRasterizer(width, height);
     this.reset();
   }
 
@@ -43,26 +47,10 @@ module.exports = class Board {
       this.endStroke();
       return;
     }
-    let [startX, startY] = this.#previousPoint || [x, y];
-    const dx = Math.abs(x - startX);
-    const dy = Math.abs(y - startY);
-    const stepX = startX < x ? 1 : -1;
-    const stepY = startY < y ? 1 : -1;
-    let error = dx - dy;
-
-    while (true) {
-      this.#drawPoint(startX, startY, color, thickness);
-      if (startX === x && startY === y) break;
-      const twiceError = 2 * error;
-      if (twiceError > -dy) {
-        error -= dy;
-        startX += stepX;
-      }
-      if (twiceError < dx) {
-        error += dx;
-        startY += stepY;
-      }
-    }
+    const [startX, startY] = this.#previousPoint || [x, y];
+    this.#rasterize(startX, startY, x, y, thickness, (row, left, right) => {
+      this.#paintSpan(row, left, right, color);
+    });
     this.#previousPoint = [x, y];
   }
 
@@ -193,23 +181,22 @@ module.exports = class Board {
   }
 
   /**
-   * Saves the board on the first actual pixel change of a stroke and queues changed pixels.
-   * @param {number} x Brush center column.
-   * @param {number} y Brush center row.
-   * @param {number} color Palette index to paint.
-   * @param {number} thickness Brush radius in logical pixels.
+   * Records the first actual pixel change of a stroke and queues one delta per changed pixel.
+   * @param {number} y Raster row.
+   * @param {number} left Inclusive start column.
+   * @param {number} right Inclusive end column.
+   * @param {number} color Palette index.
    */
-  #drawPoint(x, y, color, thickness) {
-    for (let py = Math.max(0, y - thickness + 1); py < Math.min(this.#height, y + thickness); py++) {
-      for (let px = Math.max(0, x - thickness + 1); px < Math.min(this.#width, x + thickness); px++) {
-        if ((px - x) ** 2 + (py - y) ** 2 >= thickness ** 2 || this.#canvas[py][px] === color) continue;
-        this.#strokeBefore ??= this.#capture();
-        this.#canvas[py][px] = color;
-        const index = py * this.#width + px;
-        const point = this.#points.get(index);
-        if (point) point.color = color;
-        else this.#points.set(index, { x: px, y: py, color });
-      }
+  #paintSpan(y, left, right, color) {
+    const row = this.#canvas[y];
+    for (let x = left; x <= right; x++) {
+      if (row[x] === color) continue;
+      this.#strokeBefore ??= this.#capture();
+      row[x] = color;
+      const index = y * this.#width + x;
+      const point = this.#points.get(index);
+      if (point) point.color = color;
+      else this.#points.set(index, { x, y, color });
     }
   }
 

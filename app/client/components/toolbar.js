@@ -5,16 +5,21 @@ const names = ['white', 'black', 'red', 'green', 'blue', 'yellow', 'magenta', 'c
 
 /**
  * Builds the palette and binds brush, tool and board history controls.
- * @param {function(Partial<import("../state/game-state.js").Brush>): void} select Updates the selected brush.
+ * @param {function(Partial<import("../state/game-state.js").DrawingTools>): void} select Updates the selected brush and its settings.
  * @param {function("clear"|"undo"): boolean} command Sends a board command after closing any active stroke.
- * @returns {function(import("../state/game-state.js").Brush, boolean, boolean): void} Synchronizes toolbar visibility, selection and undo availability.
+ * @param {function(string): string} translate Provides localized labels for the current tool.
+ * @returns {function(import("../state/game-state.js").DrawingTools, boolean, boolean): void} Synchronizes toolbar visibility, selection and undo availability.
  */
-export function initToolbar(select, command) {
+export function initToolbar(select, command, translate) {
   const toolbar = byId('toolbar');
   const palette = byId('palette');
   const tools = [...byId('tools').querySelectorAll('button')];
   const size = byId('brush-size');
+  const sizeControl = byId('brush-control');
+  const sizeLabel = byId('brush-size-label');
+  const preview = byId('brush-preview');
   const undo = byId('undo');
+  let selectedTool;
   const colors = [1, 2, 3, 4, 5, 6, 7, 0].map(color => {
     const button = element('button', 'swatch');
     button.type = 'button';
@@ -27,7 +32,11 @@ export function initToolbar(select, command) {
   });
   palette.append(...colors);
   tools.forEach(button => button.addEventListener('click', () => select({ tool: button.dataset.tool })));
-  size.addEventListener('change', () => select({ thickness: Number(size.value) }));
+  size.addEventListener('change', () => {
+    const { tool, sizes } = selectedTool;
+    const radius = Number(size.value);
+    if (board.sizes[tool]?.includes(radius)) select({ sizes: { ...sizes, [tool]: radius } });
+  });
   byId('clear').addEventListener('click', () => command('clear'));
   undo.addEventListener('click', () => command('undo'));
   document.addEventListener('keydown', event => {
@@ -43,6 +52,17 @@ export function initToolbar(select, command) {
     undo.disabled = !canDraw || !canUndo;
     for (const button of colors) button.setAttribute('aria-pressed', Number(button.dataset.color) === selected.color);
     for (const button of tools) button.setAttribute('aria-pressed', button.dataset.tool === selected.tool);
-    size.value = selected.thickness;
+    const { tool, sizes } = selected;
+    sizeControl.hidden = !board.sizes[tool];
+    if (!sizeControl.hidden) {
+      if (size.dataset.tool !== tool) {
+        size.replaceChildren(...board.sizes[tool].map(radius => new Option(`${radius} px`, radius)));
+        size.dataset.tool = tool;
+      }
+      sizeLabel.textContent = translate(`${tool}Size`);
+      size.value = sizes[tool];
+      preview.style.setProperty('--brush-preview', `${5 + Math.sqrt(sizes[tool]) * 3}px`);
+    }
+    selectedTool = selected;
   };
 }

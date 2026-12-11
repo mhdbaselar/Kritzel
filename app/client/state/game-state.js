@@ -1,14 +1,16 @@
-import { responses as types, limits } from '../../shared/protocol.json';
+import { responses as types, limits, board } from '../../shared/protocol.json';
 
 /**
  * @typedef {{msg: string, name: string, own: boolean, kind: "player"|"guessed"}} ChatMessage
  * @typedef {{name: string, points: number, isDrawer: boolean, isHost: boolean}} Player
  * @typedef {{lobbyID: number, inviteId: string, lobbyName: string, isPublic: boolean, currentPlayers: number, maxPlayers: number, status: "waiting"|"playing"}} LobbySummary
  * @typedef {LobbySummary & {roundCount: number, roundTimer: number, isHost: boolean, canChat: boolean}} LobbyDetails
+ * @typedef {{pen: number, eraser: number}} BrushSizes
  * @typedef {{tool: "pen"|"eraser"|"fill", color: number, thickness: number}} Brush
+ * @typedef {{tool: Brush["tool"], color: number, sizes: BrushSizes}} DrawingTools
  * @typedef {{time: number|"", timetype: "NextRound"|"Word"|"Draw"|"End"}} Clock
  * @typedef {{players: Player[], phase: string, clock: ?Clock, cycle: ?{current: number, total: number}, canDraw: boolean, canUndo: boolean, chat: ChatMessage[], canChat: boolean, choices: string[], choosing: string, word: string, roundResults: ?{name: string, pointsAdded: number}[], gameResults: ?Player[]}} RoundState
- * @typedef {RoundState & {language: string, username: string, view: string, connection: string, panel: string, lobbies: LobbySummary[], lobbyListStatus: string, lobby: ?LobbyDetails, tool: Brush, notice: ?{key: string, tone?: string}, pending: ?{kind: string}}} GameState
+ * @typedef {RoundState & {language: string, username: string, view: string, connection: string, panel: string, lobbies: LobbySummary[], lobbyListStatus: string, lobby: ?LobbyDetails, tool: DrawingTools, notice: ?{key: string, tone?: string}, pending: ?{kind: string}}} GameState
  * @returns {RoundState} Fresh per-game fields.
  */
 const game = () => ({
@@ -25,7 +27,7 @@ export function initialState(preferences = {}) {
   return {
     ...game(),
     language: 'de', username: '', view: 'home', connection: 'connecting', panel: 'game',
-    lobbies: [], lobbyListStatus: 'idle', lobby: null, tool: { tool: 'pen', color: 1, thickness: 3 },
+    lobbies: [], lobbyListStatus: 'idle', lobby: null, tool: { tool: 'pen', color: 1, sizes: { ...board.defaultSizes } },
     notice: null, pending: null, ...preferences
   };
 }

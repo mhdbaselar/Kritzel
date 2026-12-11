@@ -18,7 +18,7 @@ function validDraw(action) {
   if (tool === 'fill') return onBoard && color(action.color);
   if (tool !== 'pen' && tool !== 'eraser') return false;
   if (x === null && y === null) return true;
-  return onBoard && board.sizes.includes(thickness) && (tool === 'eraser' || color(action.color));
+  return onBoard && board.sizes[tool].includes(thickness) && (tool === 'eraser' || color(action.color));
 }
 
 /**
