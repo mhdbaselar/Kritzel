@@ -1,104 +1,45 @@
-/**
- * Initializes the toolbar by setting up event listeners for pen size, color, tools, and clear canvas.
- *
- * @file toolbar.js
- * @module toolbar
- *
- * @fileoverview This module initializes the toolbar by setting up event listeners for pen size, color, tools, and clear canvas.
- *
- * @exports initializeToolbar
- *
- */
+import { board } from '../../shared/protocol.json';
+import { byId, element } from './dom.js';
 
-"use strict";
+const names = ['white', 'black', 'red', 'green', 'blue', 'yellow', 'magenta', 'cyan'];
 
 /**
- * Initializes the toolbar by setting up event listeners for pen size, color, tools, and clear canvas.
- * @param {object} options - Configuration options with callback functions.
- * @param {function} options.onPenSizeChange - Callback when pen size changes.
- * @param {function} options.onPenColorChange - Callback when pen color changes.
- * @param {function} options.onToolChange - Callback when tool changes.
- * @param {function} options.onClearCanvas - Callback when clear canvas is triggered.
+ * Builds the palette and binds brush, tool and clear confirmation controls.
+ * @param {function(Partial<import("../state/game-state.js").Brush>): void} select Updates the selected brush.
+ * @param {function(): void} clear Requests a clear after confirmation.
+ * @returns {Function} Synchronizes the toolbar visibility and selected controls.
  */
-function initializeToolbar({
-  onPenSizeChange,
-  onPenColorChange,
-  onToolChange,
-  onClearCanvas,
-}) {
-  // Initialize Pen Size Buttons
-  const penSizeButtons = document.querySelectorAll(".pen-size-btn");
-  penSizeButtons.forEach((button) => {
-    const size = parseInt(button.dataset.size, 10);
-    if (isNaN(size)) {
-      console.error(`Invalid data-size attribute on pen size button:`, button);
-      return;
-    }
-    button.addEventListener("click", () => {
-      onPenSizeChange(size, button);
-      setActiveButton(button, penSizeButtons, "selected");
-    });
+export function initToolbar(select, clear) {
+  const palette = byId('palette');
+  const tools = [...byId('tools').querySelectorAll('button')];
+  const size = byId('brush-size');
+  const dialog = byId('clear-dialog');
+  const colors = [1, 2, 3, 4, 5, 6, 7, 0].map(color => {
+    const button = element('button', 'swatch');
+    button.type = 'button';
+    button.dataset.color = color;
+    button.dataset.labelKey = names[color];
+    button.dataset.titleKey = names[color];
+    button.style.setProperty('--swatch', board.colors[color]);
+    button.addEventListener('click', () => select({ color }));
+    return button;
+  });
+  palette.append(...colors);
+  tools.forEach(button => button.addEventListener('click', () => select({ tool: button.dataset.tool })));
+  size.addEventListener('change', () => select({ thickness: Number(size.value) }));
+  byId('clear').addEventListener('click', () => {
+    dialog.returnValue = '';
+    dialog.showModal();
+  });
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'clear') clear();
   });
 
-  // Initialize Color Buttons
-  const colorButtons = document.querySelectorAll(".color-button");
-  colorButtons.forEach((button) => {
-    const color = button.dataset.color;
-    if (!color) {
-      console.error(`Missing data-color attribute on color button:`, button);
-      return;
-    }
-    button.addEventListener("click", () => {
-      onPenColorChange(color, button);
-      setActiveButton(button, colorButtons, "selected");
-    });
-  });
-
-  // Initialize Tool Buttons
-  const toolButtons = document.querySelectorAll(".tool-button");
-  toolButtons.forEach((button) => {
-    const tool = button.dataset.tool;
-    if (!tool) {
-      console.error(`Missing data-tool attribute on tool button:`, button);
-      return;
-    }
-    button.addEventListener("click", () => {
-      onToolChange(tool, button);
-      setActiveButton(button, toolButtons, "selected-tool");
-    });
-  });
-
-  // Initialize Clear Canvas Button
-  const clearCanvasButton = document.querySelector(".clear-canvas-btn");
-  if (clearCanvasButton) {
-    clearCanvasButton.addEventListener("click", () => {
-      onClearCanvas();
-      // Optionally, provide visual feedback for clearing action
-    });
-  } else {
-    console.error(
-      'Clear Canvas button with class "clear-canvas-btn" not found.'
-    );
-  }
+  return (selected, canDraw) => {
+    byId('toolbar').hidden = !canDraw;
+    if (!canDraw && dialog.open) dialog.close();
+    for (const button of colors) button.setAttribute('aria-pressed', Number(button.dataset.color) === selected.color);
+    for (const button of tools) button.setAttribute('aria-pressed', button.dataset.tool === selected.tool);
+    size.value = selected.thickness;
+  };
 }
-
-/**
- * Sets the active state for a group of buttons.
- * @param {HTMLElement} activeButton - The button to set as active.
- * @param {NodeListOf<Element>} buttonGroup - The group of buttons.
- * @param {string} activeClass - The class to add to the active button.
- */
-function setActiveButton(activeButton, buttonGroup, activeClass) {
-  buttonGroup.forEach((button) => {
-    if (button === activeButton) {
-      button.classList.add(activeClass);
-    } else {
-      button.classList.remove(activeClass);
-    }
-  });
-}
-
-// Export the functions
-export {
-  initializeToolbar,
-};

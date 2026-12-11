@@ -1,91 +1,119 @@
-// components/chat.js
-"use strict";
-
-let chatInstance = null;
+import { byId, element } from './dom.js';
 
 /**
- * Initializes the chat instance.
- * @param {ClientGame} clientGame - The client game instance.
- * @param {HTMLElement} sendButton - The send button element.
- * @param {HTMLElement} chatInputDiv - The chat input <div>.
- * @param {HTMLElement} chatMessages - The container for chat messages.
- * @returns {Object} The chat object with sendMessage and other methods.
+ * Binds the native chat form and maintains draft, acknowledgment and scroll state.
+ * @param {function(string): boolean} send Queues the user's message when connected.
+ * @param {function(): void} onSendFailure Reports a missing server acknowledgment.
+ * @returns {{render: Function, reject: function(): void}} Incremental renderer and rejection handler.
  */
-function initializeChat(clientGame, sendButton, chatInputDiv, chatMessages) {
-  if (chatInstance) {
-    console.warn("Chat has already been initialized.");
-    return chatInstance;
+export function initChat(send, onSendFailure) {
+  const input = byId('chat-input');
+  const feed = byId('chat-feed');
+  const form = byId('chat-form');
+  const submit = form.querySelector('button');
+  let composing = false;
+  let pending = null;
+  let follow = true;
+
+  input.addEventListener('compositionstart', () => { composing = true; });
+  input.addEventListener('compositionend', () => { composing = false; });
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && (composing || event.isComposing || event.keyCode === 229)) event.preventDefault();
+  });
+  feed.addEventListener('scroll', () => {
+    if (feed.clientHeight) follow = feed.scrollHeight - feed.clientHeight - feed.scrollTop <= 24;
+  });
+
+  function unlock() {
+    if (pending) clearTimeout(pending.timer);
+    pending = null;
+    submit.disabled = false;
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const message = input.value.trim();
+    if (composing || !message || pending) return;
+    if (!send(message)) return;
+    submit.disabled = true;
+    pending = {
+      message,
+      timer: setTimeout(() => {
+        unlock();
+        onSendFailure();
+      }, 4500)
+    };
+  });
+
+  function scroll() {
+    if (follow && feed.clientHeight) feed.scrollTop = feed.scrollHeight;
   }
 
   /**
-   * Sends a chat message if the input is not empty.
+   * @param {import("../state/game-state.js").ChatMessage} message Chat entry.
+   * @param {Function} t Translator.
+   * @returns {string} Text used for the chat preview or guess feedback.
    */
-  function sendMessage() {
-    const message = chatInputDiv.textContent.trim();
-    if (message !== "" && chatMessages) {
+  function description(message, t) {
+    if (message.kind === 'guessed') return message.own ? t('guessedSelf') : t('guessedPlayer', { name: message.name });
+    return `${message.own ? t('you') : message.name}: ${message.msg}`;
+  }
 
-      chatInputDiv.textContent = "";
+  /**
+   * @param {import("../state/game-state.js").ChatMessage} message Chat entry.
+   * @param {Function} t Translator.
+   * @returns {HTMLElement} Safely rendered chat item.
+   */
+  function messageNode(message, t) {
+    const row = element('p', `chat-message ${message.kind}`);
+    if (message.kind === 'guessed') {
+      row.textContent = `✓ ${description(message, t)}`;
+    } else {
+      row.append(element('strong', '', `${message.own ? t('you') : message.name}: `), document.createTextNode(message.msg));
+    }
+    return row;
+  }
 
-      // Optionally, send the message to the server or WebSocket
-      try {
-        clientGame.sendChatAction(message);
-      } catch (error) {
-        console.error("Failed to send chat message:", error);
+  return {
+    render(state, previous, t) {
+      const languageChanged = state.language !== previous.language;
+      if (state.connection !== 'connected') unlock();
+      if (state.chat !== previous.chat || languageChanged) {
+        const last = state.chat.at(-1);
+        const append = (previous.chat?.length || 0) > 0 && state.chat.length >= previous.chat.length && state.chat.at(-2) === previous.chat.at(-1);
+        if (append && !languageChanged) {
+          if (state.chat.length === previous.chat.length) {
+            const removedHeight = feed.firstElementChild.getBoundingClientRect().height;
+            feed.firstElementChild.remove();
+            if (!follow) feed.scrollTop -= removedHeight;
+          }
+          feed.append(messageNode(last, t));
+        } else {
+          feed.replaceChildren(...state.chat.map(message => messageNode(message, t)));
+          if (!last) feed.append(element('p', 'muted', t('chatEmpty')));
+        }
+        if (last?.own && pending && (last.kind === 'guessed' || last.msg === pending.message)) {
+          if (input.value.trim() === pending.message) input.value = '';
+          unlock();
+        }
+        byId('chat-preview-text').textContent = last ? description(last, t) : t('chatEmpty');
+        scroll();
       }
+      const guesser = state.phase === 'Draw' && !state.canDraw;
+      input.placeholder = t(guesser ? 'guessInput' : 'chatInput');
+      byId('chat-label').textContent = input.placeholder;
+      byId('chat-locked').hidden = state.canChat;
+      input.readOnly = !state.canChat || state.connection !== 'connected';
+      submit.disabled = Boolean(pending) || input.readOnly;
+      if (state.panel !== previous.panel || state.view !== previous.view) requestAnimationFrame(scroll);
+      if (previous.lobby && !state.lobby) {
+        unlock();
+        input.value = '';
+        follow = true;
+      }
+    },
+    reject() {
+      unlock();
     }
-  }
-
-  // Event listener for the send button click
-  sendButton.addEventListener("click", sendMessage);
-
-  // If chatInputDiv is contenteditable, add keydown listener for Enter key
-  function handleKeyDown(e) {
-    if (e.key === "Enter") {
-      e.preventDefault(); // Prevent default behavior (e.g., adding newline)
-      sendMessage();
-    }
-  }
-
-  // Function to add keydown listener
-  function addKeydownListener() {
-    chatInputDiv.addEventListener("keydown", handleKeyDown);
-  }
-
-  // Function to remove keydown listener
-  function removeKeydownListener() {
-    chatInputDiv.removeEventListener("keydown", handleKeyDown);
-  }
-
-  // Initialize based on current contenteditable state
-  if (chatInputDiv.isContentEditable) {
-    addKeydownListener();
-  }
-
-  chatInstance = {
-    sendMessage,
-    addKeydownListener,
-    removeKeydownListener,
-    chatInputDiv, // Include chatInputDiv here
   };
-
-  return chatInstance;
 }
-
-/**
- * Displays a chat message in the chat container.
- * @param {HTMLElement} chatMessages - The container for chat messages.
- * @param {string} message - The message to display.
- * @param {string} sender - The sender of the message.
- * @param {boolean} [isSystemMessage] - Whether the message is a system message.
- */
-function displayChatMessage(chatMessages, message, sender, isServerMessage = false) {
-  const messageDiv = document.createElement("div");
-  if (isServerMessage) {
-    messageDiv.classList.add("server-message");
-  }
-  messageDiv.textContent = `${sender}: ${message}`;
-  chatMessages.appendChild(messageDiv);
-  chatMessages.scrollTop = chatMessages.scrollHeight;
-}
-
-export { initializeChat, displayChatMessage };

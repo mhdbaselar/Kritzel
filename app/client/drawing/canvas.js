@@ -1,0 +1,169 @@
+import { board } from '../../shared/protocol.json';
+import { displaySize, toBoardPoint } from './geometry.js';
+
+const { width, height, colors } = board;
+const rgb = colors.map(color => color.slice(1).match(/.{2}/g).map(channel => parseInt(channel, 16)));
+
+/**
+ * Maintains the persistent logical raster and attaches display resize and pointer listeners.
+ * @typedef {{tool: "pen"|"eraser"|"fill", color: number, thickness: number}} Brush
+ * @typedef {{x: number, y: number, color: number}} Pixel
+ * @param {HTMLCanvasElement} canvas Display canvas with a 2D context.
+ * @param {function(Object): boolean} send Attempts to send a drawing command.
+ * @returns {{clear: function(): void, snapshot: function(number[][]): void, points: function(Pixel[]): void, configure: function(boolean, Brush): void, clearRequest: function(): boolean}} Renderer and input controls.
+ */
+export function createCanvas(canvas, send) {
+  const logical = document.createElement('canvas');
+  logical.width = width;
+  logical.height = height;
+  const buffer = logical.getContext('2d', { alpha: false });
+  const display = canvas.getContext('2d', { alpha: false });
+  const image = buffer.createImageData(width, height);
+  let renderFrame = 0;
+  let inputFrame = 0;
+  let stroke = null;
+  let allowed = false;
+  let tool;
+
+  function paint() {
+    if (renderFrame) return;
+    renderFrame = requestAnimationFrame(() => {
+      renderFrame = 0;
+      display.imageSmoothingEnabled = false;
+      display.drawImage(logical, 0, 0, canvas.width, canvas.height);
+    });
+  }
+
+  /**
+   * Resizes only the visible backing store and repaints from the logical buffer.
+   */
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const size = displaySize(rect.width, rect.height, window.devicePixelRatio || 1);
+    if (size.width === canvas.width && size.height === canvas.height) return;
+    finish();
+    canvas.width = size.width;
+    canvas.height = size.height;
+    paint();
+  }
+
+  function putPixel(x, y, color) {
+    const offset = (y * width + x) * 4;
+    const [red, green, blue] = rgb[color];
+    image.data[offset] = red;
+    image.data[offset + 1] = green;
+    image.data[offset + 2] = blue;
+    image.data[offset + 3] = 255;
+  }
+
+  /**
+   * Replaces the logical board with white pixels and schedules repaint.
+   */
+  function clear() {
+    image.data.fill(255);
+    buffer.putImageData(image, 0, 0);
+    paint();
+  }
+
+  /**
+   * Replaces the logical raster from a validated server snapshot.
+   * @param {number[][]} rows Rows of server palette indices.
+   */
+  function snapshot(rows) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) putPixel(x, y, rows[y][x]);
+    }
+    buffer.putImageData(image, 0, 0);
+    paint();
+  }
+
+  /**
+   * Updates changed pixels and transfers the dirty rectangle to the logical canvas.
+   * @param {Pixel[]} pixels Validated changes from the server.
+   */
+  function points(pixels) {
+    let left = width, top = height, right = 0, bottom = 0;
+    for (const { x, y, color } of pixels) {
+      putPixel(x, y, color);
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    }
+    if (pixels.length) {
+      buffer.putImageData(image, 0, 0, left, top, right - left + 1, bottom - top + 1);
+      paint();
+    }
+  }
+
+  /**
+   * Sends the last sampled coordinate of the frame using the brush locked at pointer-down.
+   */
+  function flush() {
+    cancelAnimationFrame(inputFrame);
+    inputFrame = 0;
+    if (!stroke?.pending) return;
+    const { x, y } = stroke.pending;
+    if (x !== stroke.last.x || y !== stroke.last.y) {
+      if (send({ ...stroke.tool, x, y })) stroke.last = { x, y };
+    }
+    stroke.pending = null;
+  }
+
+  /**
+   * Releases capture and closes the server stroke so the next stroke begins separately.
+   * @param {PointerEvent} [event] Pointer event that ended the stroke.
+   * @param {boolean} [flushPoint=true] Whether to send the pending point before the end marker.
+   */
+  function finish(event, flushPoint = true) {
+    if (!stroke || (event && stroke.id !== event.pointerId)) return;
+    if (flushPoint) flush();
+    cancelAnimationFrame(inputFrame);
+    inputFrame = 0;
+    const { id, tool: activeTool } = stroke;
+    stroke = null;
+    if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    send({ ...activeTool, x: null, y: null });
+  }
+
+  canvas.addEventListener('pointerdown', event => {
+    if (!allowed || stroke || !event.isPrimary || event.button !== 0) return;
+    const point = toBoardPoint(event.clientX, event.clientY, canvas.getBoundingClientRect());
+    if (!point || !send({ ...tool, ...point })) return;
+    if (tool.tool === 'fill') return;
+    stroke = { id: event.pointerId, tool, last: point, pending: null };
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (stroke?.id !== event.pointerId) return;
+    stroke.pending = toBoardPoint(event.clientX, event.clientY, canvas.getBoundingClientRect());
+    if (!inputFrame) inputFrame = requestAnimationFrame(flush);
+  });
+  canvas.addEventListener('pointerup', event => {
+    if (stroke?.id !== event.pointerId) return;
+    stroke.pending = toBoardPoint(event.clientX, event.clientY, canvas.getBoundingClientRect());
+    finish(event);
+  });
+  canvas.addEventListener('pointercancel', event => finish(event, false));
+  canvas.addEventListener('lostpointercapture', event => finish(event));
+  canvas.addEventListener('contextmenu', event => { if (allowed) event.preventDefault(); });
+  new ResizeObserver(resize).observe(canvas);
+  window.addEventListener('resize', resize);
+
+  clear();
+  return {
+    clear, snapshot, points,
+    configure(enabled, selectedTool) {
+      if (!enabled) finish(undefined, false);
+      allowed = enabled;
+      tool = selectedTool;
+      canvas.dataset.active = String(enabled);
+    },
+    clearRequest() {
+      if (!allowed) return false;
+      finish();
+      return send({ tool: 'clear' });
+    }
+  };
+}

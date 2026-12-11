@@ -1,785 +1,303 @@
-/**
- * Initializes the main client-side application.
- * Sets up the canvas, toolbar, chat, and event listeners for user interactions.
- *
- * @file main.js
- * @module main
- *
- * @fileoverview Initializes the main client-side application.
- *
- * @requires ./clientgame
- * @requires ./components/userInterface
- * @requires ./components/toolbar
- * @requires ./components/chat
- * @requires ./components/virtualKeyboard
- */
+import './styles/base.css';
+import './styles/pages.css';
+import './styles/game.css';
+import { requests, responses, limits } from '../shared/protocol.json';
+import { translate, readPreference, savePreference } from './translations/index.js';
+import { byId } from './components/dom.js';
+import { initShell } from './components/shell.js';
+import { initChat } from './components/chat.js';
+import { initToolbar } from './components/toolbar.js';
+import { renderPlayers } from './components/players.js';
+import { renderLobbies, renderWaiting } from './views/lobbies.js';
+import { renderGame } from './views/game.js';
+import { createStore, initialState, updateFromMessage } from './state/game-state.js';
+import { createConnection, socketUrl } from './network/socket.js';
+import { createCanvas } from './drawing/canvas.js';
 
-"use strict";
+const storedLanguage = readPreference('language', navigator.language.startsWith('de') ? 'de' : 'en');
+const store = createStore(initialState({
+  language: storedLanguage === 'de' ? 'de' : 'en',
+  username: readPreference('username')
+}));
+const t = (key, values) => translate(store.get().language, key, values);
+const pageUrl = new URL(location.href);
+let invitation = pageUrl.searchParams.get('lobby');
+let privateLobby = null;
+let pendingTimer;
+let listTimer;
+const privateDialog = byId('private-dialog');
+const username = byId('username');
+const createForm = byId('create-form');
+const privateForm = byId('private-form');
 
-// Import necessary modules
-import ClientGame from "./clientgame.js";
-import {
-  renderUsers,
-  renderWordChoice,
-  _submitUsername,
-} from "./components/userInterface.js";
-import { initializeToolbar } from "./components/toolbar.js";
-import { initializeChat } from "./components/chat.js";
-import {
-  initializeVirtualKeyboard,
-  hideKeyboard,
-  setChatInputEditable,
-  isMobile,
-} from "./components/virtualKeyboard.js";
-import HexColorConverter from "./class/hexColorConverter.js";
-
-/**
- * Instance of the ClientGame class.
- * @type {ClientGame}
- */
-const clientGame = new ClientGame();
-clientGame.openWebSocket();
-
-/**
- * Instance of the HexColorConverter class.
- * @type {HexColorConverter}
- */
-const converter = new HexColorConverter();
-
-let canDraw = false;
-
-window.addEventListener("load", () => {
-  
-  // Übersetze UI beim Start
-  clientGame.translateUI();
-
-  console.log(converter.hexToInt("#FFFFFF"));
-  console.log(converter.intToHex(0));
-
-  // -------------------------------
-  // Canvas Setup and Resizing
-  // -------------------------------
-
-  /**
-   * Retrieves the HTML canvas element with the ID "drawingCanvas".
-   * @type {HTMLCanvasElement}
-   */
-  const canvas = document.getElementById("drawingCanvas");
-
-  /**
-   * The 2D rendering context for the drawing surface of the <canvas> element.
-   * Provides methods and properties for drawing and manipulating graphics on the canvas.
-   * @type {CanvasRenderingContext2D}
-   */
-  const ctx = canvas.getContext("2d");
-
-  // Resize the canvas to fit the parent container
-  resizeCanvas();
-
-  // Add an event listener to resize the canvas when the window is resized
-  window.addEventListener("resize", debounce(resizeCanvasEvent, 200));
-
-  /**
-   * Resizes the canvas and sends a request to update the canvas state.
-   * @function resizeCanvasEvent
-   */
-  function resizeCanvasEvent() {
-    resizeCanvas();
-    if (clientGame.socket && clientGame.socket.readyState === WebSocket.OPEN) {
-      clientGame.sendGetCanvasAction();
+const connection = createConnection({
+  url: () => socketUrl(window.KRITZEL_CONFIG?.wsUrl, location.href),
+  onStatus(status) {
+    const patch = { connection: status };
+    if (status === 'disconnected' || status === 'failed') {
+      Object.assign(patch, { canDraw: false, pending: null });
+      if (store.get().lobbyListStatus === 'loading') patch.lobbyListStatus = 'error';
     }
-  }
-
-  /**
-   * Resizes the canvas to maintain responsive layout and preserves the drawn content.
-   * The canvas width is set to match its parent element's width, and the height
-   * is calculated proportionally with a 1.5 aspect ratio. The function uses a
-   * temporary canvas to preserve and redraw the existing content during resizing.
-   * After resizing, it synchronizes the chat height with the new canvas dimensions.
-   *
-   * @function resizeCanvas
-   * @returns {void}
-   */
-  function resizeCanvas() {
-    // Get the parent container's width and calculate the new dimensions
-    const parentWidth = canvas.parentElement.clientWidth;
-
-    // Set the new width and height for the canvas
-    const newWidth = parentWidth;
-
-    // Maintain a 2:3 aspect ratio for the canvas
-    const newHeight = newWidth * (2 / 3);
-
-    // Resize the canvas and update the style to fit the parent container
-    canvas.width = newWidth;
-    canvas.height = newHeight;
-    canvas.style.width = "100%";
-    canvas.style.height = "auto";
-
-    // Create a temporary canvas to store the existing content
-    const tempCanvas = document.createElement("canvas");
-    tempCanvas.width = canvas.width;
-    tempCanvas.height = canvas.height;
-    // Draw the existing content on the temporary canvas
-    const tempCtx = tempCanvas.getContext("2d");
-    tempCtx.drawImage(canvas, 0, 0);
-
-    // Redraw the content on the resized canvas
-    ctx.drawImage(
-      tempCanvas,
-      0,
-      0,
-      tempCanvas.width,
-      tempCanvas.height,
-      0,
-      0,
-      canvas.width,
-      canvas.height
-    );
-
-    // Synchronize the chat height with the new canvas dimensions
-    syncChatHeight();
-  }
-
-  /**
-   * Debounces a function to limit the rate at which it can be called.
-   * @param {function} func - The function to debounce.
-   * @param {number} wait - The number of milliseconds to wait before calling the function.
-   * @returns {function} A debounced version of the input function.
-   */
-  function debounce(func, wait) {
-    let timeout;
-    return function (...args) {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => func.apply(this, args), wait);
-    };
-  }
-
-  // Synchronize the chat height with the canvas dimensions
-  function syncChatHeight() {
-    const chatMessages = document.querySelector(".chat-messages");
-    const canvasHeight = canvas.clientHeight;
-
-    // Set the chat height based on the device type (window width)
-    if (window.innerWidth <= 850) {
-      chatMessages.style.height = `${(canvasHeight - 20) / 2}px`;
-    } else {
-      chatMessages.style.height = `${canvasHeight - 20}px`;
-    }
-  }
-
-  // Call the function to synchronize the chat height
-  syncChatHeight();
-
-  // Add an event listener to resize the chat height when the window is resized
-  window.addEventListener("resize", debounce(syncChatHeight, 200));
-
-  // -------------------------------
-  // Drawing State Variables
-  // -------------------------------
-
-  // Initialize drawing state variables´
-  let drawing = false;
-  let tool = "pen";
-  let penColor = "#000000";
-  let penSize = 3;
-
-  // -------------------------------
-  // Toolbar Initialization
-  // -------------------------------
-
-  /**
-   * Callback function for when the pen size changes.
-   * @param {number} newSize
-   * @param {HTMLButtonElement} button
-   */
-  function onPenSizeChange(newSize, button) {
-    penSize = newSize;
-    updatePenSettings();
-    updateSelectedPenSizeButton(button);
-  }
-
-  /**
-   * Callback function for when the pen color changes.
-   * @param {string} newColor
-   * @param {HTMLButtonElement} button
-   */
-  function onPenColorChange(newColor, button) {
-    penColor = newColor;
-    updatePenSettings();
-    updateSelectedColorButton(button);
-  }
-
-  /**
-   * Callback function for when the tool changes.
-   * @param {string} selectedTool
-   * @param {HTMLButtonElement} button
-   */
-  function onToolChange(selectedTool, button) {
-    selectTool(selectedTool);
-  }
-
-  /**
-   * Callback function for clearing the canvas
-   */
-  function onClearCanvas() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    clientGame.sendClearAction();
-  }
-
-  /**
-   * Updates the pen settings based on the current pen size and color.
-   */
-  function updatePenSettings() {
-    ctx.lineWidth = penSize;
-    ctx.strokeStyle = penColor;
-    console.log(`Pen settings updated: Size=${penSize}, Color=${penColor}`);
-  }
-
-  /**
-   * Updates the selected pen size button based on the user's selection.
-   * @param {HTMLButtonElement} selectedButton
-   */
-  function updateSelectedPenSizeButton(selectedButton) {
-    const penSizeButtons = document.querySelectorAll(".pen-size-btn");
-    penSizeButtons.forEach((button) => {
-      if (button === selectedButton) {
-        button.classList.add("selected");
-        button.style.backgroundColor = penColor;
-      } else {
-        button.classList.remove("selected");
-        button.style.backgroundColor = "#ffffff";
-      }
-    });
-  }
-
-  /**
-   * Updates the selected color button based on the user's selection.
-   * @param {HTMLButtonElement} selectedButton
-   */
-  function updateSelectedColorButton(selectedButton) {
-    const colorButtons = document.querySelectorAll(".color-button");
-    colorButtons.forEach((button) => {
-      if (button === selectedButton) {
-        button.classList.add("selected");
-        button.style.outline = "2px solid #fff";
-      } else {
-        button.classList.remove("selected");
-        button.style.outline = "none";
-      }
-    });
-  }
-
-  /**
-   * Selects a drawing tool based on the user's selection.
-   * @param {string} selectedTool
-   */
-  function selectTool(selectedTool) {
-    const toolButtons = document.querySelectorAll(".tool-button");
-    toolButtons.forEach((button) => {
-      if (button.dataset.tool === selectedTool) {
-        button.classList.add("selected-tool");
-      } else {
-        button.classList.remove("selected-tool");
-      }
-    });
-    tool = selectedTool;
-    console.log(`Tool selected: ${tool}`);
-  }
-
-  // Initialize the toolbar with the callback functions
-  initializeToolbar({
-    onPenSizeChange,
-    onPenColorChange,
-    onToolChange,
-    onClearCanvas,
-  });
-
-  // Initialize the default selected pen size button
-  const penSizeButtons = document.querySelectorAll(".pen-size-btn");
-
-  /**
-   * The default pen size button based on the penSize variable.
-   * @type {HTMLButtonElement}
-   */
-  const defaultPenSizeButton = Array.from(penSizeButtons).find(
-    (ps) => parseInt(ps.dataset.size, 10) === penSize
-  );
-
-  // Initialize the default pen size button
-  if (defaultPenSizeButton) {
-    defaultPenSizeButton.classList.add("selected");
-    defaultPenSizeButton.style.backgroundColor = penColor;
-    updatePenSettings();
-  } else {
-    console.error("Default pen size button not found.");
-  }
-
-  // -------------------------------
-  // Drawing Functions
-  // -------------------------------
-
-  /**
-   * Gets the pointer position relative to the canvas.
-   * @param {Event} event - The event object for mouse or touch events.
-   * @returns {Object} The x and y coordinates of the pointer.
-   */
-  function getPointerPosition(event) {
-    /**
-     * The bounding rectangle of the canvas element.
-     * @type {DOMRect}
-     */
-    const rect = canvas.getBoundingClientRect();
-    let x, y;
-
-    // Check if the event is a touch event or mouse event
-    if (event.touches && event.touches.length > 0) {
-      x = event.touches[0].clientX - rect.left;
-      y = event.touches[0].clientY - rect.top;
-    } else {
-      x = event.clientX - rect.left;
-      y = event.clientY - rect.top;
-    }
-
-    // Scale x and y relative to canvas element size.
-    x *= canvas.width / rect.width;
-    y *= canvas.height / rect.height;
-
-    return { x, y };
-  }
-
-  /**
-   * Starts drawing on the canvas.
-   * @param {Event} event - The event object for mouse or touch events.
-   */
-  function startDrawing(event) {
-    if (!clientGame.getCanDraw()) return;
-    drawing = true;
-    draw(event);
-  }
-
-  /**
-   * Stops drawing on the canvas.
-   */
-  function stopDrawing() {
-    if (!clientGame.getCanDraw()) return;
-    drawing = false;
-    ctx.beginPath();
-    clientGame.sendDrawAction("pen", null, null, penColor, 0);
-  }
-
-  /**
-   * Draws on the canvas based on the pointer position.
-   * @param {Event} event - The event object for mouse or touch events.
-   */
-
-  function draw(event) {
-    if (!clientGame.getCanDraw() || !drawing) return;
-
-    // Prevent scrolling on touch devices
-    event.preventDefault();
-
-    // Set line properties
-    ctx.lineWidth = penSize * 1.3; // Adjust line width to server's scale
-    ctx.lineCap = "round";
-    ctx.strokeStyle = penColor;
-
-    /**
-     * The x and y coordinates of the pointer position.
-     * @type {Object}
-     */
-    const pos = getPointerPosition(event);
-
-    // Draw line from the last position to the current position
-    ctx.lineTo(pos.x, pos.y);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(pos.x, pos.y);
-
-    /**
-     * The scaled x-coordinate of the pointer position.
-     * @type {number}
-     */
-    const scaledX = (pos.x / canvas.width) * 600;
-
-    /**
-     * The scaled y-coordinate of the pointer position.
-     * @type {number}
-     */
-    const scaledY = (pos.y / canvas.height) * 400;
-
-    // Send draw action to the server
-    clientGame.sendDrawAction(
-      tool,
-      Math.round(scaledX),
-      Math.round(scaledY),
-      penColor,
-      penSize
-    );
-  }
-
-  // Mouse events
-  canvas.addEventListener("mousedown", startDrawing);
-  canvas.addEventListener("mouseup", stopDrawing);
-  canvas.addEventListener("mousemove", draw);
-  canvas.addEventListener("mouseout", stopDrawing);
-
-  // Touch events
-  canvas.addEventListener("touchstart", startDrawing);
-  canvas.addEventListener("touchend", stopDrawing);
-  canvas.addEventListener("touchmove", draw);
-
-  // -------------------------------
-  // Word Choice List Rendering (Dummy Data)
-  // -------------------------------
-
-  // TODO mit Backend verknuepfen
-  // Dummy Data in Form von wordChoiceList
-  const wordChoiceList = ["Apfel", "Banane", "Kiwi"];
-  renderWordChoice(wordChoiceList);
-
-  // -------------------------------
-  // Chat Functionality
-  // -------------------------------
-
-  /**
-   * The send button element.
-   * @type {HTMLButtonElement}
-   */
-  const sendButton = document.getElementById("sendButton");
-
-  /**
-   * The chat input <div>.
-   * @type {HTMLElement}
-   */
-  const chatInputDiv = document.getElementById("chatMessage");
-
-  /**
-   * The container for chat messages.
-   * @type {HTMLElement}
-   */
-  const chatMessages = document.querySelector(".chat-messages");
-
-  /**
-   * Initializes the chat with the necessary elements.
-   * @type {Object}
-   */
-  const chat = initializeChat(
-    clientGame,
-    sendButton,
-    chatInputDiv,
-    chatMessages
-  );
-
-  // Initialize virtual keyboard with chat
-  initializeVirtualKeyboard(chat);
-
-  // Handle window resize to toggle editable state and keyboard visibility
-  window.addEventListener(
-    "resize",
-    debounce(() => {
-      const wasMobile =
-        chatInputDiv.getAttribute("contenteditable") === "false";
-      setChatInputEditable();
-
-      const isNowMobile = isMobile();
-
-      if (wasMobile !== isNowMobile) {
-        hideKeyboard();
-      }
-    }, 200)
-  );
-
-  // Language selector event listener
-  document
-    .getElementById("languageSelect")
-    .addEventListener("change", (event) => {
-      clientGame.setLanguage(event.target.value);
-    });
-
-  document
-    .getElementById("languageSelect")
-    .addEventListener("change", (event) => {
-      clientGame.setLanguage(event.target.value);
-    });
-
-  const languageSelect = document.getElementById("languageSelect");
-  languageSelect.addEventListener("change", function (event) {
-    clientGame.setLanguage(event.target.value);
-  });
-  // Dynamic switch settings
-  const switchInput = document.querySelector(
-    ".lobby-create-content .switch input"
-  );
-  const codeInputField = document.getElementById("codeInput");
-  const labelText = document.querySelector(".lobby-create-content .label-text");
-
-  function toggleCodeInputVisibility() {
-    if (switchInput.checked) {
-      codeInputField.style.display = "none";
-      labelText.textContent = "Öffentliche Lobby";
-    } else {
-      codeInputField.style.display = "block";
-      labelText.textContent = "Private Lobby";
-    }
-  }
-  toggleCodeInputVisibility();
-  switchInput.addEventListener("change", toggleCodeInputVisibility);
-
-  document.querySelector(".row").classList.add("hidden-background");
+    store.update(patch);
+  },
+  onMessage: receive
 });
 
-window.submitUsername = function () {
-  //console.log("submitUsername aufgerufen");
-  return _submitUsername(clientGame);
-};
+const renderShell = initShell(language => {
+  savePreference('language', language);
+  store.update({ language });
+}, () => navigate('home'), () => connection.connect());
+const board = createCanvas(byId('canvas'), action => connection.send(requests.draw, action));
+const renderToolbar = initToolbar(tool => store.update({ tool: { ...store.get().tool, ...tool } }), () => board.clearRequest());
+const chat = initChat(message => send(requests.addChatMsg, { message }), () => notify('requestTimeout'));
 
-window.submitUsernameAndShowLobbyMenu = function () {
-  // Username validieren und senden
-  let isNameSet = submitUsername();
+username.value = store.get().username;
+username.maxLength = limits.name;
+byId('chat-input').maxLength = limits.chat;
+for (const name of ['roundCount', 'roundTimer', 'playerCount']) {
+  [createForm.elements[name].min, createForm.elements[name].max] = limits[name];
+}
+createForm.elements.lobbyName.maxLength = limits.lobbyName;
+createForm.elements.code.maxLength = limits.code;
+privateForm.elements.code.maxLength = limits.code;
+byId('invite-note').hidden = !invitation;
 
-  if (isNameSet) {
-    // Danach Modal schließen und Lobby-Liste anzeigen
-    document.getElementById("usernameModal").style.display = "none";
-    showLobbyMenu();
+/**
+ * Applies validated server messages and dispatches drawing payloads directly to the pixel buffer.
+ * @param {{type: string, data: *, name?: string, kind?: string, own?: boolean}} message
+ */
+function receive(message) {
+  const { type, data } = message;
+  if (type === responses.canvas2D) return board.snapshot(data);
+  if (type === responses.pointList) return board.points(data);
+  if (type === responses.initWhiteCanvas) return board.clear();
+
+  const state = store.get();
+  const patch = updateFromMessage(state, message);
+  if (type === responses.menu) board.clear();
+  if (type === responses.clock && state.pending?.kind === 'start') patch.pending = null;
+  if (type === responses.error && data === 'chatRejected') {
+    chat.reject();
   }
-};
-
-window.submitUsernameAndShowCreateLobby = function () {
-  // Username validieren und senden
-  let isNameSet = submitUsername();
-
-  if (isNameSet) {
-    // Danach Modal schließen und Lobby-Einstellungen anzeigen
-    document.getElementById("usernameModal").style.display = "none";
-    showCreateLobby();
+  if (type === responses.error && data === 'cannotStart') patch.pending = null;
+  if (type === responses.lobbyJoinMenu && privateDialog.open) {
+    patch.notice = null;
+    byId('private-error').textContent = t('joinFailed');
+    byId('private-error').hidden = false;
   }
-};
-
-function showLobbyMenu() {
-  clientGame.sendGetLobbyListAction();
-  // Zeigt nur das Lobby-Overlay an
-  document.getElementById("lobbyJoin").style.display = "flex";
+  if (type === responses.showLobbyContent) {
+    if (privateDialog.open) privateDialog.close();
+    clearInvitation();
+  }
+  store.update(patch);
+  if (type === responses.menu) {
+    if (store.get().username) connection.send(requests.setName, { name: store.get().username });
+    if (store.get().view === 'lobbies') loadLobbies();
+  }
+  if (type === responses.lobbyList) {
+    clearTimeout(listTimer);
+    if (invitation && store.get().view === 'lobbies') {
+      const lobby = data.find(item => item.inviteId === invitation);
+      clearInvitation();
+      if (lobby) join(lobby);
+      else notify('inviteMissing');
+    }
+  }
 }
 
-function hideLobbyMenu() {
-  // Versteckt das Lobby-Overlay
-  document.getElementById("lobbyJoin").style.display = "none";
+function notify(key, tone = 'error') {
+  store.update({ notice: { key, tone } });
 }
 
-function showCreateLobby() {
-  // Zeigt nur das Lobby-Einstellungs-Overlay an
-  document.getElementById("lobbyCreate").style.display = "flex";
+/**
+ * Queues a request or displays the connection error.
+ * @param {string} type Protocol request identifier.
+ * @param {*} [body] JSON-compatible request body.
+ * @returns {boolean} Whether the socket accepted the request for transmission.
+ */
+function send(type, body) {
+  if (connection.send(type, body)) return true;
+  notify('offlineAction');
+  return false;
 }
 
-function hideCreateLobby() {
-  // Versteckt das Lobby-Einstellungs-Overlay
-  document.getElementById("lobbyCreate").style.display = "none";
+/**
+ * Tracks a single pending lobby action until the server answers or it times out.
+ * @param {string} kind UI action name.
+ * @param {string} type Protocol request identifier.
+ * @param {*} [body] JSON-compatible request body.
+ */
+function request(kind, type, body) {
+  if (store.get().pending || !send(type, body)) return;
+  store.update({ pending: { kind }, notice: null });
+  clearTimeout(pendingTimer);
+  const pending = store.get().pending;
+  pendingTimer = setTimeout(() => {
+    if (store.get().pending === pending) {
+      store.update({ pending: null });
+      notify('requestTimeout');
+    }
+  }, 6500);
 }
-//Leave Lobby Button
-window.leaveLobbyAndShowMenu = function () {
-  clientGame.sendLeaveLobbyAction();
-  //console.log("Leave Lobby Action gesendet");
 
-  // Überprüfung, ob der Benutzername bereits gesetzt ist
-  const usernameInput = document.getElementById("usernameInput");
-  const username = usernameInput ? usernameInput.value.trim() : null;
-
-  if (username && username.length >= 1) {
-    //console.log("Benutzername ist gesetzt:", username);
-    showLobbyMenu();
+function loadLobbies() {
+  clearTimeout(listTimer);
+  if (connection.send(requests.getLobbyList)) {
+    store.update({ lobbyListStatus: 'loading' });
+    listTimer = setTimeout(() => store.update({ lobbyListStatus: 'error' }), 6500);
   } else {
-    //console.log("Benutzername nicht gesetzt. Zeige Username-Modal an.");
-    document.getElementById("usernameModal").style.display = "flex";
+    store.update({ lobbyListStatus: 'error' });
   }
-  document.querySelector(".row").classList.add("hidden-background");
-};
-window.changeLanguage = function (language) {
-  clientGame.setLanguage(language);
-};
-window.submitUsername = submitUsername;
-window.renderUsers = renderUsers;
-window.showLobbyMenu = showLobbyMenu;
-window.hideLobbyMenu = hideLobbyMenu;
-window.showCreateLobby = showCreateLobby;
-window.hideCreateLobby = hideCreateLobby;
+}
 
-// Lobby erstellen Funktion
-window.createLobby = function () {
-  const lobbyName = document.getElementById("lobbyName").value;
-  const roundCount = document.getElementById("roundCount").value;
-  const roundTimer = document.getElementById("roundTimer").value;
-  const playerCount = document.getElementById("playerCount").value;
-  const codeInput = document.getElementById("codeInput").value;
-  const isPublic = document.querySelector(
-    ".lobby-create-content .switch input"
-  ).checked;
+function navigate(view) {
+  const state = store.get();
+  if (state.lobby || state.pending) return;
+  store.update({ view, notice: null });
+  if (view === 'lobbies') loadLobbies();
+}
 
-  /** console.log(
-    isPublic,
-    codeInput,
-    lobbyName,
-    roundCount,
-    roundTimer,
-    playerCount
-  ); */
-  clientGame.sendCreateLobbyAction(
-    isPublic,
-    codeInput,
-    lobbyName,
-    roundCount,
-    roundTimer,
-    playerCount
-  );
-  hideCreateLobby();
-};
-//Funktioniert nicht, da wir keine Lobbies haben. Dummy Lobbies sind ein anderes Array
-window.onRandomLobby = function () {
-  clientGame.sendJoinRandomLobbyAction();
-  hideLobbyMenu();
-};
+function clearInvitation() {
+  if (!invitation) return;
+  invitation = null;
+  pageUrl.searchParams.delete('lobby');
+  history.replaceState(null, '', pageUrl);
+  byId('invite-note').hidden = true;
+}
 
-window.joinThisLobby = function (lobbyID, isPublic) {
-  if (isPublic) {
-    clientGame.sendJoinLobbyAction(lobbyID, null);
+/**
+ * Joins a public room or opens the code prompt for a private room.
+ * @param {import("./state/game-state.js").LobbySummary} lobby Selected lobby.
+ */
+function join(lobby) {
+  if (lobby.currentPlayers >= lobby.maxPlayers) return notify('joinFailed');
+  if (lobby.isPublic) {
+    request('join', requests.joinLobby, { lobbyID: lobby.lobbyID });
   } else {
-    //console.log(document.getElementById(`codeInputField${lobbyID}`).value);
-    clientGame.sendJoinLobbyAction(
-      lobbyID,
-      document.getElementById(`codeInputField${lobbyID}`).value
-    );
+    privateLobby = lobby;
+    privateForm.reset();
+    byId('private-error').hidden = true;
+    byId('private-help').textContent = t('privateHelp', { name: lobby.lobbyName });
+    privateDialog.showModal();
   }
-  hideLobbyMenu();
-};
+}
 
-window.displayLobbyList = function (lobbyArray) {
-  const lobbyListContainer = document.getElementById("lobbyListContainer");
-  const randomLobbyButton = document.querySelector(".random-lobby-button");
-  const createLobbyButton = document.querySelector(
-    ".lobby-join-content button[onclick*='showCreateLobby']"
-  );
+/**
+ * Copies the room identifier as a shareable URL and falls back to a selectable input.
+ * @returns {Promise<void>}
+ */
+async function copyInvite() {
+  const lobby = store.get().lobby;
+  if (!lobby) return;
+  const url = new URL(location.href);
+  url.searchParams.set('lobby', lobby.inviteId);
+  try {
+    await navigator.clipboard.writeText(url.href);
+    notify('copied', 'success');
+  } catch {
+    const input = byId('manual-link');
+    input.value = url.href;
+    byId('invite-dialog').showModal();
+    input.select();
+  }
+}
 
-  if (!lobbyListContainer) {
-    console.error("lobbyListContainer not found");
+function leave() {
+  if (store.get().connection === 'connected') {
+    request('leave', requests.leaveLobby);
+  } else {
+    connection.forgetSession();
+    store.update(updateFromMessage({ ...store.get(), pending: { kind: 'leave' }, notice: null }, { type: responses.menu, data: null }));
+    board.clear();
+    connection.connect();
+  }
+}
+
+byId('home-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const name = username.value.trim();
+  if (!name || name.length > limits.name) {
+    notify('invalidName');
+    username.focus();
     return;
   }
+  if (!send(requests.setName, { name })) return;
+  savePreference('username', name);
+  store.update({ username: name });
+  navigate(event.submitter?.value === 'create' ? 'create' : 'lobbies');
+});
+username.addEventListener('input', () => {
+  if (store.get().notice?.key === 'invalidName') store.update({ notice: null });
+});
 
-  // Wenn keine Lobbys vorhanden sind:
-  if (!lobbyArray || lobbyArray.length === 0) {
-    lobbyListContainer.innerHTML = `
-      <p>Keine Lobbys vorhanden. Erstelle eine neue Lobby.</p>
-      <button onclick="hideLobbyMenu(); showCreateLobby();">Lobby erstellen</button>
-    `;
-
-    // Die Buttons für "Zufällige Lobby beitreten" und "Lobby erstellen" ausblenden
-    if (randomLobbyButton) {
-      randomLobbyButton.style.display = "none";
-    }
-    if (createLobbyButton) {
-      createLobbyButton.style.display = "none";
-    }
-    return;
-  }
-
-  // Die Buttons wieder einblenden, falls sie zuvor ausgeblendet waren
-  if (randomLobbyButton) {
-    randomLobbyButton.style.display = "inline-block";
-  }
-  if (createLobbyButton) {
-    createLobbyButton.style.display = "inline-block";
-  }
-  let html = "";
-  lobbyArray.forEach((lobby) => {
-    html += `
-      <div class="lobby-item">
-        <h3>Lobby: ${lobby.lobbyName} ${lobby.isPublic ? "🌐" : "🔒"}</h3>
-        <p>Spieler: ${lobby.currentPlayers}/${lobby.maxPlayers}</p>
-        ${
-          lobby.isPublic
-            ? ""
-            : `<input id="codeInputField${lobby.lobbyID}" type="text" placeholder="Lobby-Code">`
-        }
-        <button onclick="joinThisLobby(${lobby.lobbyID}, ${
-      lobby.isPublic
-    })">Beitreten</button>
-      </div>
-    `;
+createForm.elements.visibility.addEventListener('change', () => {
+  const isPrivate = createForm.elements.visibility.value === 'private';
+  byId('create-code').hidden = !isPrivate;
+  createForm.elements.code.required = isPrivate;
+});
+createForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const { lobbyName, roundCount, roundTimer, playerCount, visibility, code } = Object.fromEntries(new FormData(createForm));
+  if (!lobbyName.trim() || (visibility === 'private' && !code.trim())) return notify('invalidLobby');
+  request('create', requests.createLobby, {
+    lobbyName, roundCount: Number(roundCount), roundTimer: Number(roundTimer), playerCount: Number(playerCount),
+    isPublic: visibility === 'public', code
   });
-  document.getElementById("lobbyListContainer").innerHTML = html;
-};
-window.reloadLobbyList = function () {
-  console.log("Lobbyliste wird aktualisiert");
-  clientGame.sendGetLobbyListAction();
-};
-// Result-Overlay
-window.showResultOverlay = function (resultList) {
-  console.log("Ergebnisliste wird angezeigt:", resultList);
+});
 
-  const overlay = document.getElementById("resultOverlay");
-  const container = document.getElementById("resultListContainer");
+privateForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const code = privateForm.elements.code.value.trim();
+  if (!code || !privateLobby) return;
+  byId('private-error').hidden = true;
+  request('join', requests.joinLobby, { lobbyID: privateLobby.lobbyID, code });
+});
+document.querySelector('[data-close-dialog]').addEventListener('click', () => privateDialog.close());
 
-  // Resultlist
-  container.innerHTML = "";
-  container.style.textAlign = "center";
-  // Set heading for this round
-  const heading = document.createElement("h2");
-  heading.textContent = "Punkte für diese Runde";
-  heading.style.textAlign = "left";
-  container.appendChild(heading);
+byId('refresh').addEventListener('click', loadLobbies);
+byId('random').addEventListener('click', () => request('join', requests.joinRandomLobby));
+byId('start-game').addEventListener('click', () => request('start', requests.startGame));
+byId('back-to-room').addEventListener('click', () => store.update({ view: 'waiting' }));
+for (const button of document.querySelectorAll('[data-open]')) {
+  button.addEventListener('click', () => navigate(button.dataset.open));
+}
+for (const button of document.querySelectorAll('[data-copy]')) button.addEventListener('click', copyInvite);
+for (const button of document.querySelectorAll('[data-leave]')) button.addEventListener('click', leave);
+for (const button of document.querySelectorAll('[data-panel-target]')) {
+  button.addEventListener('click', () => store.update({ panel: button.dataset.panelTarget }));
+}
 
-  resultList.forEach((result, index) => {
-    const entry = document.createElement("div");
-    entry.textContent = `${index + 1}. ${result.name} (+${
-      result.pointsAdded
-    } Punkte)`;
-    entry.style.textAlign = "left";
-    container.appendChild(entry);
-  });
-
-  // Overlay
-  overlay.style.display = "block";
-};
-
-window.showEndGameResultOverlay = function (resultList) {
-  console.log("Ergebnisliste wird angezeigt:", resultList);
-
-  const overlay = document.getElementById("resultOverlay");
-  const container = document.getElementById("resultListContainer");
-
-  // Resultlist
-  container.innerHTML = "";
-  container.style.textAlign = "center";
-  // Set heading for end game
-  const heading = document.createElement("h2");
-  heading.textContent = "Endstand";
-  heading.style.textAlign = "left";
-  container.appendChild(heading);
-
-  resultList.forEach((result, index) => {
-    const entry = document.createElement("div");
-    entry.textContent = `${index + 1}. ${result.name} (${
-      result.points
-    } Punkte)`;
-    entry.style.textAlign = "left";
-    container.appendChild(entry);
-  });
-
-  // Overlay
-  overlay.style.display = "block";
-};
-
-window.hideResultOverlay = function () {
-  console.log("Ergebnisliste wird ausgeblendet");
-  const overlay = document.getElementById("resultOverlay");
-  overlay.style.display = "none";
-};
-// Update Rounds
-window.updateRoundDisplay = function (current, total) {
-  const roundsDisplay = document.getElementById("roundsDisplay");
-  if (roundsDisplay) {
-    roundsDisplay.textContent = `${current} von ${total}`;
-    roundsDisplay.style.visibility = "visible";
-  } else {
-    console.error("Element für die Rundenanzeige nicht gefunden.");
+function render(state, previous = {}) {
+  const languageChanged = state.language !== previous.language;
+  const connectionChanged = state.connection !== previous.connection;
+  renderShell(state, previous, t);
+  if (languageChanged || state.lobbies !== previous.lobbies || state.lobbyListStatus !== previous.lobbyListStatus ||
+      connectionChanged || Boolean(state.pending) !== Boolean(previous.pending)) {
+    renderLobbies(state, t, join);
+    byId('refresh').disabled = state.connection !== 'connected' || state.lobbyListStatus === 'loading';
+    byId('random').disabled = state.connection !== 'connected' || Boolean(state.pending);
+    createForm.querySelector('button[type="submit"]').disabled = state.connection !== 'connected' || Boolean(state.pending);
+    privateForm.querySelector('button[type="submit"]').disabled = state.connection !== 'connected' || Boolean(state.pending);
   }
-};
+  if (languageChanged || state.players !== previous.players) {
+    renderPlayers(byId('room-players'), state.players, t);
+    renderPlayers(byId('game-players'), state.players, t);
+  }
+  if (languageChanged || state.lobby !== previous.lobby || state.players !== previous.players ||
+      state.view !== previous.view || connectionChanged || state.pending !== previous.pending) renderWaiting(state, t);
+
+  if (state.canDraw !== previous.canDraw || state.tool !== previous.tool || connectionChanged) {
+    const enabled = state.connection === 'connected' && state.canDraw;
+    board.configure(enabled, state.tool);
+    renderToolbar(state.tool, enabled);
+  }
+  renderGame(state, previous, t, word => send(requests.setWord, word));
+  if (languageChanged || state.chat !== previous.chat || state.canChat !== previous.canChat || connectionChanged ||
+      state.phase !== previous.phase || state.panel !== previous.panel || state.view !== previous.view) {
+    chat.render(state, previous, t);
+  }
+}
+
+store.subscribe(render);
+render(store.get());
+connection.connect();

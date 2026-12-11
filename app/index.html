@@ -1,324 +1,227 @@
-<!-- index.html -->
-<!DOCTYPE html>
+<!doctype html>
 <html lang="de">
   <head>
-    <meta charset="UTF-8" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#f9f7f2">
+    <link rel="icon" type="image/svg+xml" href="./logo-kritzel.svg">
     <title>Kritzel</title>
-    <link rel="stylesheet" href="game.css" />
-    <link rel="stylesheet" href="keyboard.css" />
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/simple-keyboard/build/css/index.css"
-    />
-    <!-- Ensure CSS is loaded -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   </head>
-
-  <body style="background-color: #000350">
-    <div class="simple-keyboard"></div>
-    <div class="head">
-      <!-- Erste Zeile: Logo, Hinweis, Timer -->
-      <div class="top-row">
-        <div class="logo-container">
-          <img
-            class="logo"
-            src="logo-kritzel.svg"
-            alt="Kritzel Logo"
-            height="60vh"
-          />
-          <!-- Zweite Zeile: Rundenanzeige -->
-          <div id="roundsDisplay" class="rounds-display"></div>
-        </div>
-        <h2 class="word-guess" id="hint"></h2>
-        <div id="timer"></div>
-      </div>
-    </div>
-    <div class="loading-overlay" id="loadingOverlay">
-      <div class="spinner"></div>
-    </div>
-
-    <!-- Username Modal -->
-    <div class="username-modal" id="usernameModal" style="display: none">
-      <div class="username-modal-content">
-        <!-- <h2>{{USERNAME_PROMPT}}</h2> -->
-        <div class="form-control">
-          <input
-            type="text"
-            id="usernameInput"
-            maxlength="20"
-            minlength="1"
-            required
-            onkeydown="if(event.key === 'Enter') window.submitUsernameAndShowLobbyMenu()"
-          />
-          <!-- Animiertes Label mit Delay je Buchstabe -->
-          <label>
-            <span style="transition-delay: 0ms">U</span>
-            <span style="transition-delay: 50ms">s</span>
-            <span style="transition-delay: 100ms">e</span>
-            <span style="transition-delay: 150ms">r</span>
-            <span style="transition-delay: 200ms">n</span>
-            <span style="transition-delay: 250ms">a</span>
-            <span style="transition-delay: 300ms">m</span>
-            <span style="transition-delay: 350ms">e</span>
-          </label>
-        </div>
-        <div class="language-selector">
-          <select id="languageSelect">
-            <option value="de">Deutsch</option>
-            <option value="en">English</option>
+  <body>
+    <header class="site-header">
+      <div class="header-inner">
+        <button class="brand" id="home-button" type="button" data-label-key="home">
+          <img src="./logo-kritzel.svg" alt="Kritzel" width="106" height="51">
+        </button>
+        <div class="header-actions">
+          <div class="connection" id="connection"><span id="connection-label" role="status"></span></div>
+          <button type="button" id="retry" class="button small" data-i18n="retry" hidden></button>
+          <button type="button" class="button icon theme" id="theme" data-label-key="theme" data-title-key="theme">◐</button>
+          <select id="language" data-label-key="language">
+            <option value="de">DE</option>
+            <option value="en">EN</option>
           </select>
         </div>
-        <!-- Buttons angepasst -->
-        <button onclick="submitUsernameAndShowLobbyMenu()">{{JOIN}}</button>
-        <button onclick="submitUsernameAndShowCreateLobby()">{{CREATE}}</button>
       </div>
-    </div>
+    </header>
+    <main id="main">
+      <p class="notice" id="notice" role="status" hidden></p>
 
-    <!-- Create Lobby Overlay -->
-    <div class="lobby-create" id="lobbyCreate">
-      <div class="lobby-create-content">
-        <h2>{{LOBBY_SETTINGS}}</h2>
-
-        <!-- Neue Eingabefelder für Lobby-Einstellungen -->
-        <div class="lobby-settings">
-          <label for="lobbyName">{{LOBBY_NAME}}</label>
-          <input type="text" id="lobbyName" />
-
-          <label for="roundCount">{{ROUND_COUNT}}</label>
-          <input type="number" id="roundCount" min="1" max="20" value="5" />
-
-          <label for="roundTimer">{{ROUND_TIMER}}</label>
-          <input type="number" id="roundTimer" min="10" max="300" value="60" />
-
-          <label for="playerCount">{{MAX_PLAYERS}}</label>
-          <input type="number" id="playerCount" min="2" max="20" value="8" />
-
-          <!-- Spezifischer Switch-Container -->
-          <div class="switch-container">
-            <span class="label-text">{{PUBLIC_LOBBY}}</span>
-            <label class="switch">
-              <input type="checkbox" />
-              <span class="slider round">
-                <span class="knob"></span>
-              </span>
-            </label>
+      <section id="home-view" class="home-view" data-view="home">
+        <div class="hero">
+          <div class="hero-copy">
+            <h1 tabindex="-1"><span data-i18n="heroLine1"></span><em data-i18n="heroLine2"></em></h1>
+            <p class="lead" data-i18n="intro"></p>
+            <p class="invite-note" id="invite-note" data-i18n="inviteTitle" hidden></p>
+            <form id="home-form" class="home-form">
+              <label for="username" data-i18n="username"></label>
+              <input id="username" name="username" required autocomplete="nickname" autocapitalize="words" data-placeholder-key="namePlaceholder">
+              <div class="actions">
+                <button class="button primary" type="submit" value="lobbies"><span data-i18n="joinLobbies"></span><span aria-hidden="true">→</span></button>
+                <button class="button" type="submit" value="create"><span aria-hidden="true">+</span><span data-i18n="createLobby"></span></button>
+              </div>
+            </form>
           </div>
-
-          <input type="text" id="codeInput" placeholder="1234" size="15" />
+          <figure class="hero-art">
+            <img src="./kritzel-sketch.webp" width="1000" height="750" data-alt-key="heroAlt" alt="" fetchpriority="high">
+          </figure>
         </div>
-
-        <br />
-
-        <!-- Neue Buttons -->
-        <div class="lobby-create-buttons">
-          <button onclick="window.createLobby()">{{CREATE_BUTTON}}</button>
-          <button onclick="hideCreateLobby(); showLobbyMenu();">
-            {{TO_LOBBIES}}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Lobby Join Overlay -->
-    <div class="lobby-join" id="lobbyJoin">
-      <div class="lobby-join-content">
-        <div class="header-container">
-          <h2>{{AVAILABLE_LOBBIES}}</h2>
-          <!-- Reload Icon -->
-          <div
-            id="reloadLobbyListButton"
-            class="reload-icon"
-            onclick="reloadLobbyList()"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              width="24"
-              height="24"
-            >
-              <path
-                d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"
-              />
-            </svg>
+        <section class="how-to" aria-labelledby="how-to-heading">
+          <h2 id="how-to-heading" data-i18n="howTo"></h2>
+          <div class="how-grid">
+            <article><span aria-hidden="true">✎</span><div><h3 data-i18n="howDraw"></h3><p data-i18n="howDrawText"></p></div></article>
+            <article><span aria-hidden="true">?</span><div><h3 data-i18n="howGuess"></h3><p data-i18n="howGuessText"></p></div></article>
+            <article><span aria-hidden="true">★</span><div><h3 data-i18n="howScore"></h3><p data-i18n="howScoreText"></p></div></article>
           </div>
-        </div>
-        <!-- Buttons Container -->
-        <div class="button-container">
-          <button class="random-lobby-button" onclick="onRandomLobby()">
-            {{JOIN_RANDOM}}
-          </button>
-          <button
-            class="create-lobbies"
-            onclick="hideLobbyMenu(); showCreateLobby();"
-          >
-            {{CREATE_LOBBY}}
-          </button>
-        </div>
-        <div id="lobbyListContainer">
-          <!-- Hier werden die Lobbys angezeigt -->
-        </div>
-      </div>
-    </div>
-    <div id="resultOverlay" style="display: none" class="result-overlay">
-      <!-- <h2>Ranking</h2> -->
-      <div id="resultListContainer"></div>
-      <button onclick="hideResultOverlay()">Schließen</button>
-    </div>
-    <div class="row">
-      <div class="column users-column">
-        <div class="users-container">
-          <!-- Users will be listed here -->
-        </div>
-        <div class="start-game-button-div">
-          <button id="leaveLobbyButton" onclick="leaveLobbyAndShowMenu()">
-            {{LEAVE_LOBBY}}
-          </button>
-          <!-- Start Game Button will be created here -->
-        </div>
-      </div>
-      <div class="column canvas-column">
-        <div class="word-selection-popup">
-          <!-- Words to choose from for drawer will be listed here -->
-        </div>
-        <div class="canvas-container">
-          <canvas id="drawingCanvas"></canvas>
-          <div class="toolbar">
-            <!-- Color Buttons -->
-            <div id="colorPicker">
-              <div
-                class="color-button selected"
-                data-color="#000000"
-                style="background-color: #000000"
-              ></div>
-              <div
-                class="color-button"
-                data-color="#FF0000"
-                style="background-color: #ff0000"
-              ></div>
-              <div
-                class="color-button"
-                data-color="#00FF00"
-                style="background-color: #00ff00"
-              ></div>
-              <div
-                class="color-button"
-                data-color="#0000FF"
-                style="background-color: #0000ff"
-              ></div>
-              <div
-                class="color-button"
-                data-color="#FFFF00"
-                style="background-color: #ffff00"
-              ></div>
-              <div
-                class="color-button"
-                data-color="#FF00FF"
-                style="background-color: #ff00ff"
-              ></div>
-              <div
-                class="color-button"
-                data-color="#00FFFF"
-                style="background-color: #00ffff"
-              ></div>
-              <div
-                class="color-button"
-                data-color="#FFFFFF"
-                style="background-color: #ffffff"
-              ></div>
-            </div>
+        </section>
+      </section>
 
-            <!-- Pen Size Buttons -->
-            <div class="penSizePicker">
-              <div
-                class="pen-size-btn pen-size-small"
-                data-size="2"
-                title="Size 2"
-              ></div>
-              <div
-                class="pen-size-btn pen-size-medium"
-                data-size="3"
-                title="Size 3"
-              ></div>
-              <div
-                class="pen-size-btn pen-size-large"
-                data-size="6"
-                title="Size 6"
-              ></div>
-            </div>
+      <section class="page-view" data-view="lobbies" hidden>
+        <div class="page-top">
+          <div><h1 tabindex="-1" data-i18n="lobbies"></h1><p class="lead" data-i18n="lobbyIntro"></p></div>
+          <button class="button primary" type="button" data-open="create"><span aria-hidden="true">+</span><span data-i18n="createLobby"></span></button>
+        </div>
+        <div class="actions lobby-actions">
+          <button class="button" type="button" id="refresh"><span aria-hidden="true">↻</span><span data-i18n="refresh"></span></button>
+          <button class="button" type="button" id="random"><span aria-hidden="true">⇄</span><span data-i18n="random"></span></button>
+        </div>
+        <p id="lobby-list-status" class="empty-state" role="status" hidden></p>
+        <div class="lobby-grid" id="lobby-list"></div>
+      </section>
 
-            <!-- Tool Selection Buttons -->
-            <div class="tool-selection">
-              <div class="tool-button" data-tool="pen" title="Pen">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 -960 960 960"
-                  fill="#ffffff"
-                >
-                  <path
-                    d="M80 0v-160h800V0H80Zm160-320h56l312-311-29-29-28-28-311 312v56Zm-80 80v-170l448-447q11-11 25.5-17t30.5-6q16 0 31 6t27 18l55 56q12 11 17.5 26t5.5 31q0 15-5.5 29.5T777-687L330-240H160Zm560-504-56-56 56 56ZM608-631l-29-29-28-28 57 57Z"
-                  />
-                </svg>
-              </div>
-              <div class="tool-button" data-tool="fill" title="Fill">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 -960 960 960"
-                  fill="#ffffff"
-                >
-                  <path
-                    d="M346-140 100-386q-10-10-15-22t-5-25q0-13 5-25t15-22l230-229-106-106 62-65 400 400q10 10 14.5 22t4.5 25q0 13-4.5 25T686-386L440-140q-10 10-22 15t-25 5q-13 0-25-5t-22-15Zm47-506L179-432h428L393-646Zm399 526q-36 0-61-25.5T706-208q0-27 13.5-51t30.5-47l42-54 44 54q16 23 30 47t14 51q0 37-26 62.5T792-120Z"
-                  />
-                </svg>
-              </div>
-              <div class="tool-button" data-tool="eraser" title="Eraser">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 -960 960 960"
-                  fill="#ffffff"
-                >
-                  <path
-                    d="M690-240h190v80H610l80-80Zm-500 80-85-85q-23-23-23.5-57t22.5-58l440-456q23-24 56.5-24t56.5 23l199 199q23 23 23 57t-23 57L520-160H190Zm296-80Z"
-                  />
-                </svg>
-              </div>
-              <div class="clear-canvas-btn" title="Clear Canvas">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 -960 960 960"
-                  fill="#ffffff"
-                >
-                  <path
-                    d="m376-300 104-104 104 104 56-56-104-104 104-104-56-56-104 104-104-104-56 56 104 104-104 104 56 56Zm-96 180q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520Zm-400 0v520-520Z"
-                  />
-                </svg>
+      <section class="page-view narrow" data-view="create" hidden>
+        <div class="page-top"><div><h1 tabindex="-1" data-i18n="createLobby"></h1><p class="lead" data-i18n="createIntro"></p></div></div>
+        <form id="create-form" class="card settings-form">
+          <label><span data-i18n="lobbyName"></span><input name="lobbyName" data-placeholder-key="lobbyPlaceholder" required></label>
+          <div class="form-grid">
+            <div class="field"><label for="round-count" data-i18n="roundCount"></label><input id="round-count" type="number" name="roundCount" value="5" required aria-describedby="cycle-help"><small id="cycle-help" data-i18n="roundCountHint"></small></div>
+            <label><span data-i18n="roundTimer"></span><input type="number" name="roundTimer" value="60" required></label>
+            <label><span data-i18n="maxPlayers"></span><input type="number" name="playerCount" value="8" required></label>
+            <label><span data-i18n="visibility"></span><select name="visibility"><option value="public" data-i18n="public"></option><option value="private" data-i18n="private"></option></select></label>
+          </div>
+          <label id="create-code" hidden><span data-i18n="code"></span><input name="code" type="password" autocomplete="new-password"></label>
+          <div class="actions right">
+            <button type="button" class="button" data-open="lobbies" data-i18n="back"></button>
+            <button type="submit" class="button primary" data-i18n="createLobby"></button>
+          </div>
+        </form>
+      </section>
+
+      <section class="page-view" data-view="waiting" hidden>
+        <div class="page-top">
+          <div><p class="eyebrow" data-i18n="waiting"></p><h1 id="room-name" tabindex="-1"></h1><p class="lead" id="room-status" aria-live="polite"></p></div>
+          <button type="button" class="button" data-copy data-i18n="invite"></button>
+        </div>
+        <div class="room-grid">
+          <section class="card">
+            <h2 data-i18n="players"></h2>
+            <ol class="players-list" id="room-players"></ol>
+          </section>
+          <section class="card room-settings">
+            <dl id="room-settings"></dl>
+            <div class="actions">
+              <button type="button" id="start-game" class="button primary" data-i18n="startGame"></button>
+              <button type="button" class="button" data-leave data-i18n="leaveLobby"></button>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="game-view" data-view="game" hidden>
+        <div class="game-bar">
+          <h1 id="game-room" tabindex="-1"></h1>
+          <div id="game-round" class="round-label"></div>
+          <div class="word-readout" aria-live="polite" aria-atomic="true"><span id="game-prompt"></span><strong id="game-hint"></strong></div>
+          <div class="timer" id="timer" role="timer" data-label-key="timeLeft">—</div>
+          <button type="button" class="button small game-count" data-panel-target="players" id="game-count"></button>
+        </div>
+        <div class="game-layout" id="game-layout" data-panel="game" data-drawing="false">
+          <aside class="card player-panel">
+            <h2 data-i18n="players"></h2>
+            <ol id="game-players" class="players-list"></ol>
+            <div class="player-actions">
+              <button type="button" class="button small" data-copy data-i18n="invite"></button>
+              <button type="button" class="button small" data-leave data-i18n="leaveLobby"></button>
+            </div>
+          </aside>
+          <div class="board-panel">
+            <div class="canvas-wrap">
+              <canvas id="canvas" width="600" height="400" data-label-key="canvas" role="img"></canvas>
+              <section id="word-picker" class="board-overlay" aria-labelledby="word-picker-heading" hidden>
+                <h2 data-i18n="chooseWord" id="word-picker-heading" tabindex="-1"></h2>
+                <div id="word-choices" class="actions"></div>
+              </section>
+              <section id="round-results" class="board-overlay round-results" aria-labelledby="round-results-heading" hidden>
+                <h2 data-i18n="roundResults" id="round-results-heading"></h2>
+                <p id="round-answer"></p>
+                <ol class="result-list" id="round-scores"></ol>
+              </section>
+            </div>
+            <div id="toolbar" class="card toolbar" hidden>
+              <div class="tool-group palette" id="palette" role="group" data-label-key="colors"></div>
+              <div class="tool-row">
+                <div class="tool-group" id="tools" role="group" data-label-key="tools">
+                  <button type="button" class="button small" data-tool="pen" data-i18n="pen"></button>
+                  <button type="button" class="button small" data-tool="eraser" data-i18n="eraser"></button>
+                  <button type="button" class="button small" data-tool="fill" data-i18n="fill"></button>
+                </div>
+                <label class="sr-only" for="brush-size" data-i18n="size"></label>
+                <select id="brush-size">
+                  <option value="2" data-i18n="sizeSmall"></option>
+                  <option value="3" data-i18n="sizeMedium"></option>
+                  <option value="6" data-i18n="sizeLarge"></option>
+                </select>
+                <button type="button" class="button small" id="clear" data-i18n="clear"></button>
               </div>
             </div>
           </div>
+          <aside class="card chat-panel">
+            <h2 data-i18n="chat"></h2>
+            <div id="chat-feed" class="chat-feed" role="log" tabindex="0" data-label-key="chat"></div>
+            <form id="chat-form" class="chat-form">
+              <label class="sr-only" for="chat-input" id="chat-label"></label>
+              <input id="chat-input" name="message" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" required>
+              <button type="submit" class="button primary" data-i18n="send"></button>
+            </form>
+            <p id="chat-locked" class="chat-locked" data-i18n="chatLocked" hidden></p>
+          </aside>
+          <button type="button" class="card chat-preview" data-panel-target="chat" id="chat-preview">
+            <span data-i18n="chatPreview"></span><strong id="chat-preview-text"></strong>
+          </button>
         </div>
-      </div>
-      <div class="column chat-column">
-        <div class="chat-container">
-          <div class="chat-messages">
-            <!-- Chat messages will appear here -->
-          </div>
-          <div class="chat-input">
-            <!-- Replace <input> with <div> -->
-            <div
-              id="chatMessage"
-              class="chat-input-div"
-              contenteditable="false"
-              tabindex="0"
-              placeholder="{{CHAT_PLACEHOLDER}}"
-              role="textbox"
-              aria-label="Chat message input"
-            ></div>
-            <button id="sendButton">{{SEND}}</button>
-          </div>
-        </div>
-      </div>
-    </div>
+        <nav class="game-nav" data-label-key="game">
+          <button type="button" class="button small" data-nav="game" data-panel-target="game" data-i18n="game"></button>
+          <button type="button" class="button small" data-nav="chat" data-panel-target="chat" data-i18n="chat"></button>
+          <button type="button" class="button small" data-nav="players" data-panel-target="players" data-i18n="players"></button>
+        </nav>
+      </section>
 
-    <script src="runtime-config.js"></script>
+      <section class="page-view narrow" data-view="final" hidden>
+        <div class="page-top"><div><h1 tabindex="-1" data-i18n="finalResults"></h1><p id="winner" class="lead"></p></div></div>
+        <div class="card">
+          <ol class="result-list final-scores" id="final-scores"></ol>
+          <section id="last-turn" hidden>
+            <h2 data-i18n="lastTurn"></h2>
+            <p id="final-answer"></p>
+            <ol class="result-list" id="last-scores"></ol>
+          </section>
+          <div class="actions results-actions">
+            <button type="button" id="back-to-room" class="button primary" data-i18n="backToRoom"></button>
+            <button type="button" class="button" data-leave data-i18n="leaveLobby"></button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="private-dialog" aria-labelledby="private-heading">
+      <form id="private-form">
+        <h2 id="private-heading" data-i18n="privateTitle"></h2>
+        <p id="private-help"></p>
+        <label><span data-i18n="code"></span><input name="code" type="password" autocomplete="off" required autofocus></label>
+        <p id="private-error" role="status" class="form-error" hidden></p>
+        <div class="actions right">
+          <button type="button" class="button" data-close-dialog data-i18n="cancel"></button>
+          <button type="submit" class="button primary" data-i18n="join"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="clear-dialog" aria-labelledby="clear-heading">
+      <form method="dialog">
+        <h2 id="clear-heading" data-i18n="clearTitle"></h2><p data-i18n="clearHelp"></p>
+        <div class="actions right">
+          <button value="cancel" class="button" autofocus data-i18n="cancel"></button>
+          <button value="clear" class="button danger" data-i18n="clearConfirm"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="invite-dialog" aria-labelledby="invite-manual">
+      <form method="dialog">
+        <label><span id="invite-manual" data-i18n="inviteManual"></span><input id="manual-link" type="url" readonly></label>
+        <button class="button" data-i18n="close"></button>
+      </form>
+    </dialog>
+
+    <script src="./runtime-config.js" vite-ignore></script>
     <script type="module" src="/client/main.js"></script>
   </body>
 </html>

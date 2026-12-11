@@ -1,0 +1,136 @@
+import { responses as types, limits } from '../../shared/protocol.json';
+
+/**
+ * @typedef {{msg: string, name: string, own: boolean, kind: "player"|"guessed"}} ChatMessage
+ * @typedef {{name: string, points: number, isDrawer: boolean, isHost: boolean}} Player
+ * @typedef {{lobbyID: number, inviteId: string, lobbyName: string, isPublic: boolean, currentPlayers: number, maxPlayers: number, status: "waiting"|"playing"}} LobbySummary
+ * @typedef {LobbySummary & {roundCount: number, roundTimer: number, isHost: boolean, canChat: boolean}} LobbyDetails
+ * @typedef {{tool: "pen"|"eraser"|"fill", color: number, thickness: number}} Brush
+ * @typedef {{time: number|"", timetype: "NextRound"|"Word"|"Draw"|"End"}} Clock
+ * @typedef {{players: Player[], phase: string, clock: ?Clock, cycle: ?{current: number, total: number}, canDraw: boolean, chat: ChatMessage[], canChat: boolean, choices: string[], choosing: string, word: string, roundResults: ?{name: string, pointsAdded: number}[], gameResults: ?Player[]}} RoundState
+ * @typedef {RoundState & {language: string, username: string, view: string, connection: string, panel: string, lobbies: LobbySummary[], lobbyListStatus: string, lobby: ?LobbyDetails, tool: Brush, notice: ?{key: string, tone?: string}, pending: ?{kind: string}}} GameState
+ * @returns {RoundState} Fresh per-game fields.
+ */
+const game = () => ({
+  players: [], phase: 'waiting', clock: null, cycle: null, canDraw: false,
+  chat: [], canChat: true, choices: [], choosing: '', word: '', roundResults: null, gameResults: null
+});
+
+/**
+ * Creates the initial client state before opening the connection.
+ * @param {Partial<GameState>} [preferences] Optional initial values, usually language and username.
+ * @returns {GameState}
+ */
+export function initialState(preferences = {}) {
+  return {
+    ...game(),
+    language: 'de', username: '', view: 'home', connection: 'connecting', panel: 'game',
+    lobbies: [], lobbyListStatus: 'idle', lobby: null, tool: { tool: 'pen', color: 1, thickness: 3 },
+    notice: null, pending: null, ...preferences
+  };
+}
+
+/**
+ * Maps a validated response to the fields that need to change, without mutating state.
+ * @param {GameState} state Previous client state.
+ * @param {{type: string, data: *, name?: string, own?: boolean, kind?: string}} message Validated server response.
+ * @returns {Partial<GameState>} State patch.
+ */
+export function updateFromMessage(state, message) {
+  const data = message.data;
+  switch (message.type) {
+    case types.cookie:
+      return { ...game(), connection: state.connection };
+    case types.menu: {
+      const returning = state.lobby || state.pending?.kind === 'leave';
+      const lost = Boolean(data?.lostLobby || (state.lobby && state.pending?.kind !== 'leave'));
+      return {
+        ...game(), connection: 'connected', lobby: null, pending: null,
+        view: returning || lost ? 'lobbies' : state.view,
+        notice: lost ? { key: 'lostLobby' } : state.notice
+      };
+    }
+    case types.showLobbyContent: {
+      const restored = Boolean(state.lobby && state.connection !== 'connected');
+      const view = state.phase === 'End' ? 'final' : state.phase === 'waiting' ? 'waiting' : 'game';
+      return { connection: 'connected', lobby: data, canChat: data.canChat, pending: null, view, panel: 'game',
+        notice: restored ? { key: 'restored', tone: 'success' } : null };
+    }
+    case types.lobbyInfo:
+      return { lobby: data, canChat: data.canChat };
+    case types.lobbyList:
+      return { lobbies: data, lobbyListStatus: 'ready' };
+    case types.userList:
+      return { players: data };
+    case types.chatMsgList:
+      return { chat: data };
+    case types.chatMsg:
+      return {
+        chat: [...state.chat, { msg: data, name: message.name, own: message.own, kind: message.kind }].slice(-limits.history),
+        canChat: !(message.kind === 'guessed' && message.own) && state.canChat
+      };
+    case types.cycleCount:
+      return { cycle: data };
+    case types.clock: {
+      if (data.timetype === state.phase) return { clock: data };
+      const patch = { phase: data.timetype, clock: data };
+      if (data.timetype !== 'Draw') Object.assign(patch, { canDraw: false, canChat: true });
+      if (data.timetype !== 'Word') Object.assign(patch, { choices: [], choosing: '' });
+      if (data.timetype === 'NextRound' && state.phase === 'End') Object.assign(patch, { word: '', roundResults: null, gameResults: null });
+      if (state.lobby && state.connection === 'connected') {
+        patch.view = data.timetype === 'End' ? 'final' : 'game';
+      }
+      return patch;
+    }
+    case types.wordChoiceList:
+      return { choices: data, word: '' };
+    case types.removeWordChoiceList:
+      return { choices: [] };
+    case types.choosingWordNotification:
+      return { choosing: data, word: '' };
+    case types.endChoosingWordNotification:
+      return { choosing: '' };
+    case types.word:
+      return { word: data ?? '' };
+    case types.drawPermission:
+      return { canDraw: data };
+    case types.roundResultList:
+      return { roundResults: data };
+    case types.endRoundResultList:
+      return { roundResults: null, word: '' };
+    case types.gameResultList:
+      return { gameResults: data };
+    case types.lobbyJoinMenu:
+      return { pending: null, notice: { key: 'joinFailed' } };
+    case types.lobbyCreateMenu:
+      return { pending: null, notice: { key: 'invalidLobby' } };
+    case types.nameCheck:
+      return data ? {} : { view: 'home', notice: { key: 'invalidName' } };
+    case types.error:
+      return { notice: { key: data } };
+    default:
+      return {};
+  }
+}
+
+/**
+ * Creates a store with synchronous subscriptions and shallow field comparison.
+ * @param {GameState} state Initial snapshot.
+ * @returns {{get: function(): GameState, update: function(Partial<GameState>): void, subscribe: function(function(GameState, GameState): void): function(): void}} Snapshot access, patch updates and removable subscriptions.
+ */
+export function createStore(state) {
+  const listeners = new Set();
+  return {
+    get: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    update(patch) {
+      if (!Object.keys(patch).some(key => state[key] !== patch[key])) return;
+      const previous = state;
+      state = { ...state, ...patch };
+      for (const listener of listeners) listener(state, previous);
+    }
+  };
+}
