@@ -1,243 +1,153 @@
-"use strict";
-
+/**
+ * Stores the authoritative raster and the latest changed color at each pixel.
+ * @typedef {{x: number, y: number, color: number}} Pixel
+ */
 module.exports = class Board {
-  /**@type {int[][]} */
-  #canvas; // 2D with int colors codes
-  /**@type {int} */
-  #rows;
-  /**@type {int} */
-  #columns;
-  /**@type {int} */
+  #canvas;
+  #width;
+  #height;
   #initialColor;
-  /**@type {int} */
   #backgroundColor;
-  /**@type {{x0: int, y0: int}} */
-  #previousPoint; // previous point for line generation
-  /**@type {{x: int, y: int, color: int}[]} */
-  #points; // transfer points list
+  #previousPoint = null;
+  #points = new Map();
+  #fillQueue;
 
   /**
-   * Constructor to instanciate Board
-   * @param {int} columns number of columns (x coordinates)
-   * @param {int} rows number of rows (y coordinates)
-   * @param {int} initialColor color code in int notation
+   * Creates a board initialized to a palette color.
+   * @param {number} width Logical columns.
+   * @param {number} height Logical rows.
+   * @param {number} initialColor Palette index restored by clear and erase.
    */
-  constructor(columns, rows, initialColor) {
-    this.#canvas = new Array();
-    this.#points = new Array();
-
-    this.#rows = rows;
-    this.#columns = columns;
-
+  constructor(width, height, initialColor) {
+    this.#width = width;
+    this.#height = height;
     this.#initialColor = initialColor;
-    this.#backgroundColor = initialColor;
-
-    this.#previousPoint = { x0: null, y0: null };
-
-    this.#points = [];
-
     this.clear();
   }
 
   /**
-   * Draws an int color code to given coordinate with given thickness in each direction
-   * @param {int} x coordinate
-   * @param {int} y coordinate
-   * @param {int} color int color code
-   * @param {int} thickness thickness
+   * Rasterizes a segment from the previous point and queues its changed pixels.
+   * @param {number|null} x Logical column, or null with y to end the stroke.
+   * @param {number|null} y Logical row, or null with x to end the stroke.
+   * @param {number} color Palette index.
+   * @param {number} thickness Brush radius in logical pixels.
    */
   draw(x, y, color, thickness) {
-    if (x != null || y != null) {
-      let x0 = this.#previousPoint.x0;
-      let y0 = this.#previousPoint.y0;
-      this.#points = this.#points.concat(
-        this.#drawLine(x0, y0, x, y, color, thickness)
-      );
+    if (x === null && y === null) {
+      this.endStroke();
+      return;
     }
-    this.#previousPoint = { x0: x, y0: y };
-  }
+    let [startX, startY] = this.#previousPoint || [x, y];
+    const dx = Math.abs(x - startX);
+    const dy = Math.abs(y - startY);
+    const stepX = startX < x ? 1 : -1;
+    const stepY = startY < y ? 1 : -1;
+    let error = dx - dy;
 
-  /**
-   * Erase an int color code to given coordinate with given thickness in each direction to background color
-   * @param {int} x coordinate
-   * @param {int} y coordinate
-   * @param {int} color int color code
-   * @param {int} thickness thickness
-   */
-  erase(x, y, thickness) {
-    if (x != null || y != null) {
-      let x0 = this.#previousPoint.x0;
-      let y0 = this.#previousPoint.y0;
-      this.#points = this.#points.concat(
-        this.#drawLine(x0, y0, x, y, this.#backgroundColor, thickness)
-      );
-    }
-    this.#previousPoint = { x0: x, y0: y };
-  }
-
-  /**
-   * Clear the whole Canvas | Sets the initial color to all positions in the 2D array
-   */
-  clear() {
-    this.#setWholeBoard(this.#initialColor);
-  }
-
-  /**
-   * Fills the whole Canvas with one color | Sets a color to all positions in the 2D array
-   * @param {int} color
-   */
-  fillBackground(color) {
-    this.#setWholeBoard(color);
-  }
-
-  /**
-   * Fills the area where the point (x,y) is located with one color
-   * @param {int} x coordinate
-   * @param {int} y coordinate
-   * @param {int} color int color code
-   * @returns {boolean} true if the color has changed, false if not
-   */
-  fill(x, y, color) {
-    let previousColor = this.#canvas[y][x];
-    if (color != previousColor) {
-      this.iterativefill(x, y, color, previousColor);
-      return true;
-    }
-    return false;
-  }
-
-  /**
-   * Fills the area where the point (x,y) is located with one color (iterative)
-   * @param {int} x coordinate
-   * @param {int} y coordinate
-   * @param {int} color int color code
-   * @param {int} previousColor previous color from fill mouse click
-   */
-  iterativefill(x, y, color, previousColor) {
-    let pointStack = [{ x: x, y: y }];
-
-    while (pointStack.length > 0) {
-      let point = pointStack.pop();
-
-      if (point.y >= 0 && point.y < this.#rows) {
-        if (point.x >= 0 && point.x < this.#columns) {
-          if (previousColor == this.#canvas[point.y][point.x]) {
-            this.#canvas[point.y][point.x] = color;
-
-            pointStack.push({ x: point.x + 1, y: point.y }); // check right
-            pointStack.push({ x: point.x - 1, y: point.y }); // check left
-            pointStack.push({ x: point.x, y: point.y + 1 }); // check down
-            pointStack.push({ x: point.x, y: point.y - 1 }); // check up
-          }
-        }
+    while (true) {
+      this.#drawPoint(startX, startY, color, thickness);
+      if (startX === x && startY === y) break;
+      const twiceError = 2 * error;
+      if (twiceError > -dy) {
+        error -= dy;
+        startX += stepX;
+      }
+      if (twiceError < dx) {
+        error += dx;
+        startY += stepY;
       }
     }
+    this.#previousPoint = [x, y];
   }
 
   /**
-   * Returns the current canvas (2D-array)
-   * @returns {int[][]} this.#canvas - 2D-array
+   * Rasterizes a segment in the board background color.
+   * @param {number|null} x Logical column, or null to end the stroke.
+   * @param {number|null} y Logical row, or null to end the stroke.
+   * @param {number} thickness Eraser radius in logical pixels.
+   */
+  erase(x, y, thickness) {
+    this.draw(x, y, this.#backgroundColor, thickness);
+  }
+
+  /**
+   * Drops the previous point so the next stroke begins separately.
+   */
+  endStroke() {
+    this.#previousPoint = null;
+  }
+
+  /**
+   * Restores the initial background and discards deltas superseded by the clear.
+   */
+  clear() {
+    this.#backgroundColor = this.#initialColor;
+    this.#canvas = Array.from({ length: this.#height }, () => Array(this.#width).fill(this.#initialColor));
+    this.#points.clear();
+    this.endStroke();
+  }
+
+  /**
+   * Recolors the four-connected region surrounding a validated coordinate. A changed snapshot supersedes queued deltas.
+   * @param {number} x Logical column.
+   * @param {number} y Logical row.
+   * @param {number} color New palette index.
+   * @returns {boolean} Whether pixels changed.
+   */
+  fill(x, y, color) {
+    this.endStroke();
+    const previousColor = this.#canvas[y][x];
+    if (color === previousColor) return false;
+
+    const queue = this.#fillQueue ??= new Int32Array(this.#width * this.#height);
+    let tail = 0;
+    const visit = (px, py) => {
+      if (this.#canvas[py][px] !== previousColor) return;
+      this.#canvas[py][px] = color;
+      queue[tail++] = py * this.#width + px;
+    };
+
+    visit(x, y);
+    for (let head = 0; head < tail; head++) {
+      const position = queue[head];
+      const px = position % this.#width;
+      const py = Math.floor(position / this.#width);
+      if (px > 0) visit(px - 1, py);
+      if (px + 1 < this.#width) visit(px + 1, py);
+      if (py > 0) visit(px, py - 1);
+      if (py + 1 < this.#height) visit(px, py + 1);
+    }
+    this.#points.clear();
+    return true;
+  }
+
+  /**
+   * Returns the live raster for immediate serialization. Callers must treat the rows as read-only.
+   * @returns {number[][]} Palette indices indexed by row and column.
    */
   getBoard() {
     return this.#canvas;
   }
 
   /**
-   * Returns the current transfer points list
-   * @returns {{x: int, y: int, color: int}[]} this.#points - list of all points to be transmitted to the clients
+   * Drains the pending changes in a single batch.
+   * @returns {Pixel[]} Latest color for each changed pixel.
    */
-  getPoints() {
-    return this.#points;
-  }
-
-  /**
-   * Clear the transfer points list (this.#points)
-   */
-  setPointsEmpty() {
-    this.#points = [];
-  }
-
-  //-------------------------------------
-  //------------HELP FUNCTIONS-----------
-  //-------------------------------------
-
-  /**
-   * Creates a line from a start point to an end point
-   * @param {int} x0 previous x coordinate
-   * @param {int} y0 previous y coordinate
-   * @param {int} x1 current x coordinate
-   * @param {int} y1 current y coordinate
-   * @param {int} color int color code
-   * @param {int} thickness thickness of the line
-   * @returns {{x: int, y: int, color: int}[]} list of line points
-   */
-  #drawLine(x0, y0, x1, y1, color, thickness) {
-    let points = [];
-    if (x0 == null || y0 == null) {
-      points = this.#drawPoint(x1, y1, color, thickness);
-    } else {
-      let dx = Math.abs(x1 - x0);
-      let dy = Math.abs(y1 - y0);
-      let sx = x0 < x1 ? 1 : -1;
-      let sy = y0 < y1 ? 1 : -1;
-      let err = dx - dy;
-
-      while (true) {
-        let pointList = this.#drawPoint(x0, y0, color, thickness);
-        pointList.forEach((point) => {
-          points.push(point);
-        });
-
-        if (x0 === x1 && y0 === y1) break;
-        let e2 = 2 * err;
-        if (e2 > -dy) {
-          err -= dy;
-          x0 += sx;
-        }
-        if (e2 < dx) {
-          err += dx;
-          y0 += sy;
-        }
-      }
-    }
+  takePoints() {
+    const points = Array.from(this.#points.values());
+    this.#points.clear();
     return points;
   }
 
-  /**
-   * Creates a point
-   * @param {int} x x
-   * @param {int} y
-   * @param {int} color int color code
-   * @param {int} thickness thickness of the point
-   * @returns {{x: int, y: int, color: int}[]} list of pixels from the point
-   */
   #drawPoint(x, y, color, thickness) {
-    let points = [];
-    for (let yt = -thickness + 1; yt < thickness; yt++) {
-      for (let xt = -thickness + 1; xt < thickness; xt++) {
-        if (Math.sqrt(xt * xt + yt * yt) < thickness) {
-          if (y + yt >= 0 && y + yt < this.#rows) {
-            if (x + xt >= 0 && x + xt < this.#columns) {
-              this.#canvas[y + yt][x + xt] = color;
-              points.push({ x: x + xt, y: y + yt, color: color });
-            }
-          }
-        }
-      }
-    }
-    return points;
-  }
-
-  /**
-   * Sets a int color code to all positions in the 2D array (this.#canvas)
-   * @param {int} color int color code
-   */
-  #setWholeBoard(color) {
-    this.#backgroundColor = color;
-    for (let j = 0; j < this.#rows; j++) {
-      this.#canvas[j] = [];
-      for (let i = 0; i < this.#columns; i++) {
-        this.#canvas[j][i] = color;
+    for (let py = Math.max(0, y - thickness + 1); py < Math.min(this.#height, y + thickness); py++) {
+      for (let px = Math.max(0, x - thickness + 1); px < Math.min(this.#width, x + thickness); px++) {
+        if ((px - x) ** 2 + (py - y) ** 2 >= thickness ** 2 || this.#canvas[py][px] === color) continue;
+        this.#canvas[py][px] = color;
+        const index = py * this.#width + px;
+        const point = this.#points.get(index);
+        if (point) point.color = color;
+        else this.#points.set(index, { x: px, y: py, color });
       }
     }
   }

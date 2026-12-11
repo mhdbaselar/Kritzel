@@ -1,89 +1,41 @@
+/**
+ * In-memory player identity retained across transport reconnects.
+ */
 module.exports = class Client {
+  #cid;
+  #name;
+  #lobbyID;
 
-    /**@type {string} */
-    #cid;
-    /**@type {string} */
-    #name;
-    /**@type {int} */
-    #lobbyID;
-    /**@type {boolean} */
-    #isConnected;
+  /**
+   * Creates the player session used by the transport and lobby.
+   * @param {string} cid Opaque server-generated resume token.
+   * @param {?string} name Display name if already registered.
+   * @param {?number} lobbyID Assigned lobby if available.
+   */
+  constructor(cid, name, lobbyID) {
+    this.#cid = cid;
+    this.#name = name || '';
+    this.#lobbyID = lobbyID;
+  }
 
-
-    /**
-     * Constructor to instanciate the client
-     * @param {string} cid client unique ID (for cookie)
-     * @param {string} name client name
-     * @param {int} lobbyID Lobby Index
-     */
-    constructor(cid, name, lobbyID) {
-        this.#cid = cid;
-        if (name) {
-            this.#name = name;
-        } else {
-            this.#name = "";
-        }
-        this.#lobbyID = lobbyID;
-        this.#isConnected = true;
-    }
-
-    /**
-     * Returns the client unique ID
-     * @returns {string} client unique ID
-     */
-    getCid() {
-        return this.#cid;
-    }
-
-    /**
-     * Sets the client unique ID
-     * @param {string} cid client unique ID
-     */
-    setCid(cid) {
-        this.#cid = cid;
-    }
-
-    /**
-     * Returns the client name
-     * @returns {string} client name
-     */
-    getName() {
-        return this.#name;
-    }
-
-    /**
-     * Sets the client name
-     * @param {string} name client name
-     */
-    setName(name) {
-        this.#name = name;
-    }
-
-    /**
-     * Returns the client lobby index
-     * @returns {int} index of the lobby
-     */
-    getLobbyID(){
-        return this.#lobbyID;
-    }
-
-    setLobbyID(lobbyID){
-        this.#lobbyID = lobbyID;
-    }
-
-    /**
-     * Returns the client connection state (boolean)
-     * @returns {boolean} is client connected
-     */
-    getIsConnected(){
-        return this.#isConnected;
-    }
-
-    /**
-     * Sets the client connection state
-     * @param {boolean} isConnected is client connected
-     */
-    setIsConnected(isConnected){
-        this.#isConnected = isConnected;
-    }
-}
+  /**
+   * @returns {string} Private resume token. Send it only to its session owner.
+   */
+  getCid() { return this.#cid; }
+  /**
+   * @returns {string} Current display name.
+   */
+  getName() { return this.#name; }
+  /**
+   * @param {string} name Validated display name.
+   */
+  setName(name) { this.#name = name; }
+  /**
+   * @returns {?number} Last assigned lobby, including while disconnected.
+   */
+  getLobbyID() { return this.#lobbyID; }
+  /**
+   * @param {?number} id Lobby to associate with this session, or null to clear it.
+   */
+  setLobbyID(id) { this.#lobbyID = id; }
+};

@@ -1,0 +1,86 @@
+{
+  "requests": {
+    "draw": "drawAction",
+    "getCanvas": "getCanvasAction",
+    "addChatMsg": "chatAction",
+    "getAllChatMsg": "getChatAction",
+    "getUserList": "getUserListAction",
+    "getReconnectData": "getReconnectData",
+    "setName": "setName",
+    "setWord": "setWord",
+    "startGame": "startGame",
+    "createLobby": "createLobby",
+    "joinLobby": "joinLobby",
+    "getLobbyList": "getLobbyList",
+    "leaveLobby": "leaveLobby",
+    "joinRandomLobby": "joinRandomLobby"
+  },
+  "responses": {
+    "pointList": "pl",
+    "canvas2D": "2d",
+    "initWhiteCanvas": "initWhiteCanvas",
+    "cookie": "cookie",
+    "userList": "userList",
+    "word": "word",
+    "wordChoiceList": "wordChoicesList",
+    "removeWordChoiceList": "removeWordChoiceList",
+    "choosingWordNotification": "choosingWordNotification",
+    "endChoosingWordNotification": "endChoosingWordNotification",
+    "chatMsg": "chatMsg",
+    "chatMsgList": "chatMsgList",
+    "clock": "clock",
+    "drawPermission": "drawPermission",
+    "roundResultList": "roundResultList",
+    "endRoundResultList": "endRoundResultList",
+    "gameResultList": "gameResultList",
+    "lobbyList": "lobbyList",
+    "menu": "menu",
+    "lobbyJoinMenu": "lobbyJoinMenu",
+    "lobbyCreateMenu": "lobbyCreateMenu",
+    "nameCheck": "nameCheck",
+    "cycleCount": "cycleCount",
+    "showLobbyContent": "showLobbyContent",
+    "lobbyInfo": "lobbyInfo",
+    "error": "error"
+  },
+  "subprotocol": "kritzel",
+  "board": {
+    "width": 600,
+    "height": 400,
+    "colors": [
+      "#ffffff",
+      "#000000",
+      "#ff0000",
+      "#00ff00",
+      "#0000ff",
+      "#ffff00",
+      "#ff00ff",
+      "#00ffff"
+    ],
+    "sizes": [
+      2,
+      3,
+      6
+    ]
+  },
+  "limits": {
+    "name": 20,
+    "lobbyName": 50,
+    "code": 64,
+    "chat": 300,
+    "history": 150,
+    "word": 128,
+    "roundCount": [
+      1,
+      20
+    ],
+    "roundTimer": [
+      10,
+      300
+    ],
+    "playerCount": [
+      2,
+      20
+    ]
+  }
+}

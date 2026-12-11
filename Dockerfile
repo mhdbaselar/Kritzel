@@ -12,7 +12,7 @@ COPY app/package*.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 COPY app/server ./server
-COPY app/client/class ./client/class
+COPY app/shared ./shared
 COPY app/kritzel.js ./
 USER node
 EXPOSE 8123

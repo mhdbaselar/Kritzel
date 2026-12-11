@@ -1,45 +1,30 @@
-"use strict";
-const fs = require('fs');
+const words = require('../data/new_words_german.json');
 
+/**
+ * Per-game pool of German words, independent of the client UI language.
+ */
 module.exports = class Dictionary {
-    /**@type {string[]} */
-    #wordList = null;
+  #words = [...new Set(words)];
 
-    /**
-     * Constructor to instanciate the dictionary
-     */
-    constructor(){
-        const data = fs.readFileSync('./server/data/new_words_german.json');
-        this.#wordList = JSON.parse(data);
+  /**
+   * Picks distinct options and refills the pool when it is too small.
+   * @param {number} count Choice count, up to the number of unique words in the dictionary.
+   * @returns {string[]} Options for the current drawer.
+   */
+  getWords(count) {
+    if (this.#words.length < count) this.#words = [...new Set(words)];
+    const choices = new Set();
+    while (choices.size < count) {
+      choices.add(this.#words[Math.floor(Math.random() * this.#words.length)]);
     }
+    return [...choices];
+  }
 
-    /**
-     * Get a list of random words
-     * @param {*} qty quantity of words to return
-     * @returns {string[]} list of words
-     */
-    getWords(qty){
-        let _wordList = [];
-
-        if(qty > 0){
-            for(let i = 0; i < qty; i++){
-                _wordList.push(this.#wordList[Math.floor(Math.random() * this.#wordList.length)]);
-            }
-        }
-
-        return _wordList;
-    }
-
-    /**
-     * Remove a word from the dictionary
-     * @param {string} word word to remove
-     */
-    removeWord(word){
-        for(let i = 0; i < this.#wordList.length; i++){
-            if(this.#wordList[i] == word){
-                this.#wordList.splice(i, 1);
-                break;
-            }
-        }
-    }
-}
+  /**
+   * Removes a selected option from the current pool.
+   * @param {string} word An option returned by getWords.
+   */
+  removeWord(word) {
+    this.#words.splice(this.#words.indexOf(word), 1);
+  }
+};

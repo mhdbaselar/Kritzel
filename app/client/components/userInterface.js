@@ -144,7 +144,6 @@ function initializeChat(clientGame, sendButton, chatInputDiv, chatMessages) {
   function sendMessage() {
     const message = chatInputDiv.textContent.trim();
     if (message !== "" && chatMessages) {
-      displayChatMessage(chatMessages, message, "You");
 
       chatInputDiv.textContent = "";
 

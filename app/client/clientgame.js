@@ -14,8 +14,7 @@ import {
   renderWordChoice,
 } from "./components/userInterface.js";
 import HexColorConverter from "./class/hexColorConverter.js";
-import requestTypes from "./class/requestTypes.json";
-import responseTypes from "./class/responseTypes.json";
+import { requests as requestTypes, responses as responseTypes, subprotocol } from "../shared/protocol.json";
 import Translator from "./class/translator.js";
 
 /**
@@ -70,14 +69,15 @@ export default class ClientGame {
 
     const wordSelectionPopup = document.querySelector(".word-selection-popup");
 
-    const cookie = document.cookie;
+    const token = sessionStorage.getItem("kritzel.session");
+    const protocols = token ? [subprotocol, `resume.${token}`] : [subprotocol];
 
     if (configuredWsUrl !== null) {
-      this.socket = new WebSocket(configuredWsUrl);
+      this.socket = new WebSocket(configuredWsUrl, protocols);
     } else {
       // Determine WebSocket protocol based on current page protocol
       const protocol = location.protocol === "https:" ? "wss://" : "ws://";
-      this.socket = new WebSocket(protocol + location.host + "/ws");
+      this.socket = new WebSocket(protocol + location.host + "/ws", protocols);
     }
 
     // Event handler for when the connection is opened
@@ -108,12 +108,15 @@ export default class ClientGame {
       if (data.type == responseTypes.chatMsgList) {
         // Update the chat display
         const chatMessages = document.querySelector(".chat-messages");
-        displayChatMessageList(chatMessages, data.data);
+        displayChatMessageList(chatMessages, data.data.map((entry) => ({
+          name: entry.kind === "guessed" ? "Server" : entry.own ? "You" : entry.name,
+          msg: entry.kind === "guessed" ? `${entry.name} ✓` : entry.msg
+        })));
       } else if (data.type == responseTypes.chatMsg) {
         // Update the chat display
         const chatMessages = document.querySelector(".chat-messages");
-        const isServerMessage = data.name === "Server";
-        displayChatMessage(chatMessages, data.data, data.name, isServerMessage);
+        const guessed = data.kind === "guessed";
+        displayChatMessage(chatMessages, guessed ? `${data.name} ✓` : data.data, guessed ? "Server" : data.own ? "You" : data.name, guessed);
       } else if (data.type === responseTypes.pointList) {
         // 'pl' = PointList
         this.updateWithPoints(data.data);
@@ -142,11 +145,9 @@ export default class ClientGame {
         const drawerName = data.data;
         const popup = document.querySelector(".word-selection-popup");
         popup.style.display = "flex";
-        popup.innerHTML = `
-          <div>
-            <h2>${drawerName} wählt gerade ein Wort ...</h2>
-          </div>
-        `;
+        const heading = document.createElement("h2");
+        heading.textContent = `${drawerName} wählt gerade ein Wort …`;
+        popup.replaceChildren(heading);
         // Disallow drawing and hide toolbar
         this.setDrawingState(false);
       } else if (data.type === responseTypes.endChoosingWordNotification) {
@@ -204,14 +205,12 @@ export default class ClientGame {
     renderUsers(this.userList);
   }
 
+  /**
+   * Retains the server-issued session token for this tab.
+   * @param {string} cid Opaque resume token.
+   */
   setSessionCookie(cid) {
-    //console.log("setSessionCookie called with CID:", cid); // Log CID
-    var expires = "";
-    var date = new Date();
-    date.setTime(date.getTime() + 2 * 24 * 60 * 60 * 1000);
-    expires = "; expires=" + date.toUTCString();
-    document.cookie = "cid=" + (cid || "") + expires + "; path=/";
-    //console.log("Cookie gesetzt:", document.cookie); // Log gesetztes Cookie
+    sessionStorage.setItem("kritzel.session", cid);
   }
 
   /**

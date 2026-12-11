@@ -1,245 +1,167 @@
-"use strict";
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { WebSocket, WebSocketServer } = require('ws');
+const ClientList = require('./users/clientList');
+const { responses, subprotocol } = require('../shared/protocol.json');
 
-//-----------------------
-// tinyserver.js - a tiny http-/ws-server
-//
-//-----------------------
+const staticRoot = path.resolve(__dirname, '../dist');
+const mimeTypes = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon'
+};
+const resumeWindow = 180_000;
+const origins = new Set((process.env.KRITZEL_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean));
 
-const http = require("http");
-const url = require("url");
-const fs = require("fs");
-const path = require("path");
-const ws = require("ws");
-const ClientList = require("./users/clientList");
-const requestTypes = require("./../client/class/requestTypes.json");
-const responseTypes = require("./../client/class/responseTypes.json");
-const broadcastTypes = require("./broadcastTypes");
+/**
+ * Serves only the built frontend and health endpoint.
+ * @param {http.IncomingMessage} req Incoming HTTP request.
+ * @param {http.ServerResponse} res HTTP response written by the handler.
+ * @returns {Promise<void>}
+ */
+async function serveFile(req, res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+    return;
+  }
+  try {
+    const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (pathname === '/healthz') {
+      res.writeHead(200).end();
+      return;
+    }
+    const filename = path.resolve(staticRoot, pathname === '/' ? 'index.html' : `.${pathname}`);
+    if (!filename.startsWith(staticRoot + path.sep)) {
+      res.writeHead(404).end();
+      return;
+    }
+    const content = await fs.readFile(filename);
+    res.writeHead(200, {
+      'Content-Type': mimeTypes[path.extname(filename)] || 'application/octet-stream',
+      'Cache-Control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
+    }).end(req.method === 'HEAD' ? undefined : content);
+  } catch {
+    res.writeHead(404).end();
+  }
+}
 
+/**
+ * Hosts the static frontend and manages WebSocket transport, heartbeats and session expiry.
+ * @typedef {import("./users/client.js")} Client
+ */
 module.exports = class TinyServer {
-  /**@type {ClientList} */
-  #clients;
+  #clients = new ClientList();
+  #sockets = new Map();
+  #expiry = new Map();
 
   /**
-   * Constructor to instanciate the WebsocketServer
-   * @param {int} port port number
-   * @param {function} wsCallback receive function
+   * Starts the HTTP listener and registers the WebSocket lifecycle callbacks.
+   * @param {number} port Listening port.
+   * @param {function(Client, Buffer): void} onMessage Processes a text frame for its session owner.
+   * @param {function(Client): void} onConnect Sends the initial state for a new or resumed session.
+   * @param {function(Client): void} onDisconnect Removes the player from active membership.
    */
-  constructor(port, wsCallback, wssCallback) {
-    this.#clients = new ClientList();
-    this.wsCallback = wsCallback;
-    this.wssCallback = wssCallback;
-    this.server = http.createServer(this.processHttpRequest.bind(this));
-    this.websocketServer = new ws.WebSocketServer({
+  constructor(port, onMessage, onConnect, onDisconnect) {
+    this.server = http.createServer(serveFile);
+    this.websocketServer = new WebSocketServer({
       server: this.server,
-      clientTracking: true,
+      maxPayload: 4096,
+      handleProtocols: (protocols) => protocols.has(subprotocol) ? subprotocol : false,
+      verifyClient: ({ origin }) => origins.size === 0 || origins.has(origin)
     });
-    this.websocketServer.on("connection", this.connectWs.bind(this));
-    this.server.listen(port, "0.0.0.0", () => {
-      console.log(`tinyserver running on 0.0.0.0:${port}`);
-    });
-  }
-
-  /**
-   * Configures the connection to the connecting client
-   * @param {WebSocket} websocket websocket - client
-   * @param {http.IncomingMessage} request client request
-   */
-  connectWs(websocket, request) {
-    const cookies = request.headers.cookie;
-
-    const parseCookie = str =>
-      str
-        .split(';')
-        .map(v => v.split('='))
-        .reduce((acc, v) => {
-          acc[decodeURIComponent(v[0].trim())] = decodeURIComponent(v[1].trim());
-          return acc;
-        }, {});
-
-    let cid;
-
-    // Check if cookie is set
-    if(cookies !== undefined){
-      cid = parseCookie(cookies)['cid'];
-    } else {
-      cid = null;
-    }
-
-    let isClientInList = this.#clients.getClientList().some(client => client.getCid() === cid); // check if client is in list
-
-    if (cid && isClientInList){
-      websocket.cid = cid;
-      this.#clients.getClientList().forEach((client) => {
-        if(client.getCid() === websocket.cid){
-          client.setIsConnected(true);
-          if(client.getLobbyID() === null){
-            websocket.send(JSON.stringify({ type: responseTypes.menu, data: null }));   // send Menu
-          } else {
-            let request = {messageType : "addPlayerInLobby", messageBody : {client : client}};
-            this.processWssRequest(request);
-          }
+    this.websocketServer.on('connection', (socket, req) => {
+      const protocols = req.headers['sec-websocket-protocol']?.split(',').map(s => s.trim()) || [];
+      const token = protocols.find(value => value.startsWith('resume.'))?.slice(7);
+      let client = this.#clients.find(token);
+      if (!client) client = this.#clients.addClient(randomUUID(), null, null);
+      const cid = client.getCid();
+      clearTimeout(this.#expiry.get(cid));
+      this.#expiry.delete(cid);
+      const previous = this.#sockets.get(cid);
+      this.#sockets.set(cid, socket);
+      previous?.close(4001, 'Session moved');
+      socket.alive = true;
+      socket.on('pong', () => { socket.alive = true; });
+      socket.on('error', () => socket.terminate());
+      let messages = 0;
+      let windowStart = Date.now();
+      socket.on('message', (raw, isBinary) => {
+        if (isBinary || this.#sockets.get(cid) !== socket) return;
+        const now = Date.now();
+        if (now - windowStart >= 1000) {
+          windowStart = now;
+          messages = 0;
         }
+        if (++messages > 240) {
+          socket.close(1008, 'Message limit exceeded');
+          return;
+        }
+        onMessage(client, raw);
       });
-    }
-    else {    // create new client
-      websocket.cid = this.getUniqueID();
-      websocket.send(JSON.stringify({ type: responseTypes.cookie, data: websocket.cid }));
-      let lobbyID = null;
-
-      let client = this.#clients.addClient(websocket.cid, null, lobbyID);
-      websocket.send(JSON.stringify({ type: responseTypes.menu, data: null }));   // sendMenu
-    }
-
-    websocket.on("error", console.error);
-    websocket.on("message", (data) => {
-      this.processWsRequest(websocket, data);
-    });
-    websocket.on("close", () => {
-      this.#clients.getClientList().forEach((client) => {
-        if(client.getCid() === websocket.cid){
-          client.setIsConnected(false);
-          let request = {messageType : "deletePlayerInLobby", messageBody : {client : client}};
-          this.processWssRequest(request);
-        }
+      socket.on('close', () => {
+        if (this.#sockets.get(cid) !== socket) return;
+        this.#sockets.delete(cid);
+        onDisconnect(client);
+        const expires = setTimeout(() => {
+          this.#clients.delete(cid);
+          this.#expiry.delete(cid);
+        }, resumeWindow);
+        expires.unref();
+        this.#expiry.set(cid, expires);
       });
-      console.log("close");
+      this.send(cid, responses.cookie, cid);
+      onConnect(client);
     });
-  }
-
-  /**
-   * Generates a unique client ID
-   * @returns unique client ID
-   */
-  getUniqueID() {
-    function s4() {
-      return Math.floor((1 + Math.random()) * 0x10000)
-        .toString(16)
-        .substring(1);
-    }
-    return s4() + s4() + "-" + s4();
-  }
-
-  /**
-   * Recieves and processes a message from the client
-   * @param {WebSocket} websocket websocket - client
-   * @param {string} data client request
-   */
-  processWsRequest(websocket, data) {
-
-    // If client has no name, set default name
-    let hasNotClientName = this.#clients.getClientList().some(client => client.getCid() === websocket.cid && client.getName() === "");
-    if(hasNotClientName){
-      this.#clients.registerName(websocket.cid, "Anonymous");
-    }
-
-    if (this.wsCallback) this.wsCallback(websocket.cid, data);
-  }
-
-  /**
-   * Recieves and processes a message from the server
-   * @param {*} request server request
-   */
-  processWssRequest(request){
-    if (this.wssCallback) this.wssCallback(request);
-  }
-
-  /**
-   * Sends a message to all clients
-   * @param {string} cid user unique ID
-   * @param {string} data server response
-   * @param {boolean} isBinary is data binary
-   * @param {string} broadcastType send - all | allWithoutSender | onlySender | allInLobby | allInLobbyWithoutSender - client
-   * @param {Client[]?} clientsInLobby list of clients in lobby
-   */
-  broadcastWsMessage(cid, data, isBinary, broadcastType, clientsInLobby) {
-    let broadcastFunction = function each(client) {}; // empty function
-
-    if (broadcastType == broadcastTypes.all) {
-      // send all clients
-      broadcastFunction = function each(client) {
-        if (client.readyState === ws.OPEN) {
-          client.send(data, { binary: isBinary });
+    const heartbeat = setInterval(() => {
+      for (const socket of this.#sockets.values()) {
+        if (!socket.alive) {
+          socket.terminate();
+        } else {
+          socket.alive = false;
+          socket.ping();
         }
-      };
-    } else if (broadcastType == broadcastTypes.allWithoutOneClient) {
-      broadcastFunction = function each(client) {
-        if (client.readyState === ws.OPEN && client.cid != cid) {
-          // send all clients without sender
-          client.send(data, { binary: isBinary });
-        }
-      };
-    } else if (broadcastType == broadcastTypes.onlyOneClient) {
-      broadcastFunction = function each(client) {
-        if (client.readyState === ws.OPEN && client.cid == cid) {
-          // send only sender client
-          client.send(data, { binary: isBinary });
-        }
-      };
-    } else if (broadcastType == broadcastTypes.allInLobbyWithoutOneClient){
-      broadcastFunction = function each(client) {
-        if (client.readyState === ws.OPEN && client.cid != cid && (clientsInLobby.some((clientInLobby) => clientInLobby.getCid() === client.cid))) {
-          // send all clients in lobby without sender
-          client.send(data, { binary: isBinary });
-        }
-      };
-    } else if (broadcastType == broadcastTypes.allInLobby){
-      broadcastFunction = function each(client) {
-        if (client.readyState === ws.OPEN && (clientsInLobby.some((clientInLobby) => clientInLobby.getCid() === client.cid))) {
-          // send all clients in lobby
-          client.send(data, { binary: isBinary });
-        }
-      };
-    }
-
-    this.websocketServer.clients.forEach(broadcastFunction);
-  }
-
-  /**
-   * Handles HTTP requests (url-request) and generates a response (HTML)
-   * @param {*} req request
-   * @param {*} res response
-   */
-  processHttpRequest(req, res) {
-    let parts = url.parse(req.url, true);
-
-    let filePath = parts.pathname ? parts.pathname.substring(1) : "";
-    if (filePath === null || filePath === "") filePath = "index.html";
-
-    let now = new Date();
-    console.log(now.toLocaleString("de-DE") + ": request for " + req.url);
-
-    fs.readFile(path.join(__dirname, "../dist", filePath), (err, data) => {
-      res.statusCode = err ? 404 : 200;
-      switch (path.extname(filePath)) {
-        case ".html":
-        case ".htm":
-          res.setHeader("Content-Type", "text/html");
-          break;
-        case ".js":
-          res.setHeader("Content-Type", "text/javascript");
-          break;
-        case ".css":
-          res.setHeader("Content-Type", "text/css");
-          break;
-        case ".png":
-          res.setHeader("Content-Type", "image/png");
-          break;
-        case ".gif":
-          res.setHeader("Content-Type", "image/gif");
-          break;
-        case ".svg":
-          res.setHeader("Content-Type", "image/svg+xml");
-          break;
       }
-      res.end(data);
-    });
+    }, 10_000);
+    heartbeat.unref();
+    this.server.on('close', () => clearInterval(heartbeat));
+    this.server.listen(port, '0.0.0.0', () => console.log(`Kritzel listening on port ${this.server.address().port}`));
   }
 
   /**
-   * Returns the client list object
-   * @returns {ClientList} client list object
+   * Sends a response to one connected session.
+   * @param {string} cid Private session token.
+   * @param {string} type Protocol response identifier.
+   * @param {*} data JSON-compatible response payload.
+   * @param {Object} [fields] Additional response properties.
    */
-  getClients(){
-    return this.#clients;
+  send(cid, type, data, fields = {}) {
+    this.#send(this.#sockets.get(cid), JSON.stringify({ type, data, ...fields }));
+  }
+
+  #send(socket, data) {
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    if (socket.bufferedAmount > 8 * 1024 * 1024) {
+      socket.terminate();
+      return;
+    }
+    socket.send(data);
+  }
+
+  /**
+   * Serializes one response for all connected members in the supplied audience.
+   * @param {Client[]} players Recipients.
+   * @param {string} type Protocol response identifier.
+   * @param {*} data JSON-compatible response payload.
+   */
+  broadcast(players, type, data) {
+    const payload = JSON.stringify({ type, data });
+    for (const player of players) this.#send(this.#sockets.get(player.getCid()), payload);
   }
 };

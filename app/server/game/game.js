@@ -1,681 +1,348 @@
-"use strict";
-//TODO: Spiel Zustandsverwaltung, Rechte, Rollen ...
-
-const Client = require('../users/client');
 const Dictionary = require('./dictionary');
-const responseTypes = require("./../../client/class/responseTypes.json");
-const broadcastTypes = require('../broadcastTypes');
+const { responses } = require('../../shared/protocol.json');
 
-const stateTypes = {
-    gameStarted : 1,
-    roundStarted : 2,
-    drawerSelected : 3,
-    wordSelected : 4,
-    drawAndGuessEnded : 5,
-    roundEnded : 6,
-    gameEnded : 7
-}
-
+/**
+ * Runs the lobby turn lifecycle, word selection and scoring.
+ * @typedef {import("../users/client.js")} Client
+ * @typedef {{name: string, points: number, isDrawer: boolean, isHost: boolean}} PlayerResult
+ * @typedef {{name: string, pointsAdded: number}} RoundResult
+ */
 module.exports = class Game {
-    /** @type {Client[]} */
-    #playerList = null;
-    /** @type {Client[]} */
-    #playerQueue = null;
-    /** @type {int} */
-    #state = null;
-    /** @type {string} */
-    #word = null;
-    /** @type {int} */
-    #totalCycle = null;
-    /** @type {int} */
-    #currentCycle = null;
-    /** @type {int} */
-    #currentRound = null;
-    /** @type {Client} */
-    #drawer = null;
-    /** @type {int} */
-    #wordTimeout = 20000; // 10s
-    /** @type {int} */
-    #roundTimeout = 60000; // 30s
-    /** @type {int} */
-    #nextRoundTimeout = 5000; // 5s
-    /** @type {int} */
-    #timeleft;
-    /** @type {int} */
-    #wordChoicesCount = 3;
-    /** @type {string[]} */
-    #wordChoicesList;
-    /**@type {TinyServer} */
-    #server;
-    /**@type {{cid: string, timestamp: Date}[]} */
-    #answerTimeList;
-    /** @type {Dictionary} */
-    #dictionary;
-    /**@type {Interval} */
-    #wordSelectionTimer;
-    /** @type {Board} */
-    #board;
-    /** @type {float} */
-    #wordCheckAccuracyRate = 0.8;  // accept 80% accuracy of word
-    /** @type {int} */
-    #maxPointsGuesser = 100;
-    /** @type {int} */
-    #maxPointsDrawer = 150;
-    /**@type {float} */
-    #revealeLetterRate = 0.5; // reveal 50% of the word
-    /**@type {{pos : int, random : float}[]}  */
-    #revealeWordOrder;
-    /**@type {string} */
-    #hangManWord;
-    /**@type {{player : Client, points : int}[]} */
-    #pointList;
-    /**@type {{name : string, pointsAdded : int}[]} */
-    #roundResultList;
+  #server;
+  #board;
+  #players;
+  #dictionary = new Dictionary();
+  #scores = new Map();
+  #answers = new Map();
+  #queue = [];
+  #phase = 'waiting';
+  #time = 0;
+  #timer;
+  #drawer = null;
+  #word = '';
+  #hint = [];
+  #revealOrder = [];
+  #choices = [];
+  #roundResults = [];
+  #cycle = 0;
+  #totalCycles = 0;
+  #drawSeconds = 0;
 
-    /**
-     * Constructor to instanciate the game
-     * @param {TinyServer} server
-     * @param {Board} board
-     */
-    constructor(server, board){
-        this.#server = server;
-        this.#board = board;
-        this.#dictionary = new Dictionary();
-        this.#answerTimeList = [];
+  /**
+   * @param {import("../tinyserver.js")} server Message transport.
+   * @param {import("./board.js")} board Authoritative lobby raster.
+   * @param {Client[]} players Live membership array in join order.
+   */
+  constructor(server, board, players) {
+    this.#server = server;
+    this.#board = board;
+    this.#players = players;
+  }
+
+  /**
+   * @returns {"waiting"|"playing"} Status shown in the lobby list.
+   */
+  get status() {
+    return this.#phase === 'waiting' || this.#phase === 'End' ? 'waiting' : 'playing';
+  }
+
+  /**
+   * Resets the board and scores and schedules the first turn.
+   * @param {number} cycles Number of passes through the drawer queue.
+   * @param {number} seconds Drawing time per turn.
+   */
+  start(cycles, seconds) {
+    this.#scores = new Map(this.#players.map(player => [player, 0]));
+    this.#cycle = 1;
+    this.#totalCycles = cycles;
+    this.#drawSeconds = seconds;
+    this.#queue = [...this.#players];
+    this.#roundResults = [];
+    this.#word = '';
+    this.#drawer = null;
+    this.#board.clear();
+    this.#broadcast(responses.initWhiteCanvas, [0]);
+    this.#sendCycle();
+    this.sendUserList();
+    this.#waitForTurn();
+  }
+
+  /**
+   * Registers a score if the joining player has no score to resume.
+   * @param {Client} player Joining player.
+   */
+  addPlayer(player) {
+    if (!this.#scores.has(player)) this.#scores.set(player, 0);
+  }
+
+  /**
+   * Ends a departing drawer's stroke and releases scores that are no longer in use.
+   * @param {Client} player Departing player.
+   * @param {boolean} retainScore Whether the transport can resume the session.
+   */
+  removePlayer(player, retainScore) {
+    if (player === this.#drawer) this.#board.endStroke();
+    if (!retainScore && player !== this.#drawer && !this.#answers.has(player)) this.#scores.delete(player);
+  }
+
+  /**
+   * Cancels the current phase countdown before the lobby is discarded.
+   */
+  dispose() {
+    clearInterval(this.#timer);
+  }
+
+  /**
+   * Starts the next phase and broadcasts its clock immediately.
+   * @param {"NextRound"|"Word"|"Draw"} phase New phase.
+   * @param {number} seconds Initial seconds remaining.
+   * @param {function(number): void} onTick Receives the remaining time after each tick.
+   */
+  #countdown(phase, seconds, onTick) {
+    this.dispose();
+    this.#phase = phase;
+    this.#time = seconds;
+    this.#sendClock();
+    this.#timer = setInterval(() => {
+      this.#time--;
+      this.#sendClock();
+      onTick(this.#time);
+    }, 1000);
+  }
+
+  #waitForTurn() {
+    this.#countdown('NextRound', 5, (remaining) => {
+      if (remaining === 0) this.#nextTurn();
+    });
+  }
+
+  /**
+   * Selects the next connected drawer or advances the cycle when the queue is empty.
+   */
+  #nextTurn() {
+    this.#queue = this.#queue.filter(player => this.#players.includes(player));
+    if (this.#queue.length === 0) {
+      if (this.#cycle === this.#totalCycles || this.#players.length === 0) {
+        this.#finish();
+        return;
+      }
+      this.#queue = [...this.#players];
+      this.#cycle++;
+      this.#sendCycle();
     }
-
-    /**
-     * Starting the game with a commited set of players
-     * @param {Client[]} playerList list of players to the game
-     * @param {int} totalCycle Number of times a player takes a turn as a drawer (consists of round)
-     */
-    startGame(playerList, totalCycle, roundTimeout){
-        console.log("Start Game");
-        this.#playerList = playerList;
-        this.#totalCycle = totalCycle;
-        this.#roundTimeout = roundTimeout;
-        this.#currentCycle = 1;
-        this.#sendCycle(null, broadcastTypes.allInLobby);
-        this.#currentRound = 0;
-        this.#playerQueue = [...this.#playerList];      // copy current playerList to queue
-        this.#pointList = this.#playerList.map((player) => {return {player : player, points : 0}} );
-        this.#roundResultList = [];
-        this.sendUserList(playerList);
-        this.#state = stateTypes.gameStarted;
-        this.#nextState();
+    this.#drawer = this.#queue.shift();
+    this.#word = '';
+    this.#answers.clear();
+    this.#roundResults = [];
+    this.#choices = this.#dictionary.getWords(3);
+    this.#broadcast(responses.endRoundResultList, null);
+    this.sendUserList();
+    this.#sendChoices(this.#drawer);
+    for (const player of this.#players) {
+      if (player !== this.#drawer) this.#sendChoices(player);
     }
+    this.#countdown('Word', 20, (remaining) => {
+      if (remaining === 0) {
+        this.#send(this.#drawer, responses.removeWordChoiceList, null);
+        this.#endRound();
+      }
+    });
+  }
 
-    /**
-     * Start a round and initialize the round
-     */
-    #startRound(){
-        console.log("Start Round");
-        if (this.#playerQueue.length === 0) {
-            this.#playerQueue = [...this.#playerList];      // copy current playerList to queue
-            this.#currentCycle++;
-            this.#sendCycle(null, broadcastTypes.allInLobby);
-            this.#currentRound = 1;
-        } else {this.#currentRound++;}
-        this.#answerTimeList = [];
-        this.#word = null;
-        this.#wordChoicesList = null;
-        this.#revealeWordOrder = [];
+  /**
+   * Starts the drawing phase when the drawer selects an offered word. Only the drawer receives the full word.
+   * @param {string} word Selected option.
+   * @param {Client} player Requesting player.
+   */
+  setWord(word, player) {
+    if (this.#phase !== 'Word' || player !== this.#drawer || !this.#choices.includes(word)) return;
+    this.#word = word;
+    this.#dictionary.removeWord(word);
+    this.#hint = Array(word.length).fill('_');
+    this.#revealOrder = Array.from({ length: word.length }, (_, index) => ({ index, order: Math.random() }))
+      .sort((a, b) => a.order - b.order).map(letter => letter.index);
+    const revealInterval = Math.ceil(this.#drawSeconds / (Math.floor(word.length * 0.5) + 1));
 
-        // Show last round results
-        if(this.#roundResultList.length > 0){
-            let jsonMessage = JSON.stringify({ type: responseTypes.roundResultList, data: this.#roundResultList });
-            this.#server.broadcastWsMessage(null, jsonMessage, false, broadcastTypes.allInLobby, this.#playerList);
+    this.#board.clear();
+    this.#broadcast(responses.initWhiteCanvas, [0]);
+    this.#send(player, responses.removeWordChoiceList, null);
+    for (const guesser of this.#players) {
+      if (guesser !== player) this.#send(guesser, responses.endChoosingWordNotification, player.getName());
+    }
+    this.#send(player, responses.drawPermission, true);
+    for (const member of this.#players) this.#sendHint(member);
+    this.#countdown('Draw', this.#drawSeconds, (remaining) => {
+      if (remaining === 0 || this.#players.every(member => member === this.#drawer || this.#answers.has(member))) {
+        this.#endRound();
+      } else if (remaining % revealInterval === 0 && this.#revealOrder.length) {
+        const index = this.#revealOrder.shift();
+        this.#hint[index] = word[index];
+        for (const guesser of this.#players) {
+          if (guesser !== this.#drawer) this.#sendHint(guesser);
         }
+      }
+    });
+  }
 
-        // wait before next round start
-        this.#timeleft = this.#nextRoundTimeout / 1000;
-
-        let nextRoundTimer = setInterval(() => {
-            this.#sendTimer("NextRound", this.#timeleft);
-            if(this.#timeleft <= 0){
-                clearInterval(nextRoundTimer);
-                this.#state = stateTypes.roundStarted;
-                // Send remove ResultList
-                let jsonMessage = JSON.stringify({type: responseTypes.endRoundResultList, data: null});
-                this.#server.broadcastWsMessage(null, jsonMessage, false, broadcastTypes.allInLobby, this.#playerList);
-                this.#nextState();
-            }
-            this.#timeleft -= 1;
-        }
-        , 1000);
+  /**
+   * Awards points in guess order, reveals the answer and schedules the next turn or final results.
+   */
+  #endRound() {
+    this.#board.endStroke();
+    this.#send(this.#drawer, responses.drawPermission, false);
+    this.#roundResults = [];
+    const guesserCount = Math.max(this.#answers.size, this.#players.length - 1);
+    if (guesserCount > 0) {
+      const step = Math.ceil(100 / guesserCount);
+      let index = 0;
+      const record = (player, pointsAdded) => {
+        this.#scores.set(player, (this.#scores.get(player) || 0) + pointsAdded);
+        this.#roundResults.push({ name: player.getName(), pointsAdded });
+      };
+      for (const player of this.#answers.keys()) record(player, Math.max(0, 100 - step * index++));
+      for (const player of this.#players) {
+        if (player !== this.#drawer && !this.#answers.has(player)) record(player, 0);
+      }
+      record(this.#drawer, Math.ceil(150 / guesserCount * this.#answers.size));
+      this.#roundResults.sort((a, b) => b.pointsAdded - a.pointsAdded);
     }
 
-    /**
-     * Select the drawer for the round
-     */
-    #selectDrawer(){
-        console.log("Select Drawer");
-
-        let isNextPlayerInLobby = this.#playerList.some((player) => player === this.#playerQueue[0]);
-        if(!isNextPlayerInLobby){
-            this.#playerQueue.shift();      // Next player
-            this.#state = stateTypes.roundEnded;
-            this.#nextState();
-        }
-        else {      // Select drawer
-            this.#drawer = this.#playerQueue[0];
-            this.sendUserList(this.#playerList);
-            this.#playerQueue.shift();              // remove first player in queue
-            this.#state = stateTypes.drawerSelected;
-            this.#nextState();
-        }
+    this.sendUserList();
+    this.#broadcast(responses.word, this.#word);
+    this.#broadcast(responses.roundResultList, this.#roundResults);
+    if (this.#cycle === this.#totalCycles && !this.#queue.some(player => this.#players.includes(player))) {
+      this.#finish();
+    } else {
+      this.#waitForTurn();
     }
+  }
 
-    //Sequence:
-        // -> send word choices to player
-        // -> client choose word
-        // -> client send choosen word to server
-        // -> server check word is set and clear Timeout?
-        // -> server send to client (frontend) remove word choice display
-    /**
-     * Select a word for the drawer
-     */
-    #selectWord(){
-        console.log("Select Word");
-        this.#wordChoicesList = this.#dictionary.getWords(this.#wordChoicesCount);
+  #finish() {
+    this.dispose();
+    this.#phase = 'End';
+    this.#time = '';
+    this.#drawer = null;
+    this.#sendClock();
+    this.sendUserList();
+    this.#broadcast(responses.gameResultList, this.#playerResults());
+  }
 
-        this.#sendWordChoicesList();
-        this.#sendWordChoicesNotification(this.#drawer.getCid(), broadcastTypes.allInLobbyWithoutOneClient);
+  /**
+   * @param {Client} player Requesting player.
+   * @returns {boolean} Whether this player currently controls the board.
+   */
+  canDraw(player) {
+    return this.#phase === 'Draw' && player === this.#drawer;
+  }
 
-        this.#timeleft = this.#wordTimeout / 1000;
+  /**
+   * @param {Client} player Requesting player.
+   * @returns {boolean} Whether the player can still chat during the current turn.
+   */
+  canChat(player) {
+    return this.#phase !== 'Draw' || !this.#answers.has(player);
+  }
 
-        this.#wordSelectionTimer = setInterval(() => {      // 10s to select a word;
-            this.#sendTimer("Word", this.#timeleft);
-            if(this.#timeleft <= 0){
-                clearInterval(this.#wordSelectionTimer);
-                this.#sendRemoveWordChoicesList();
-                this.#state = stateTypes.wordSelected;
-                this.#nextState();
-            }
-            this.#timeleft -= 1;
-        }, 1000);
+  /**
+   * Applies the existing positional accuracy rule during the drawing phase.
+   * @param {string} answer Candidate guess.
+   * @returns {boolean} Whether the guess meets the accuracy threshold.
+   */
+  checkAnswer(answer) {
+    if (this.#phase !== 'Draw') return false;
+    const word = this.#word.toLowerCase().trim();
+    answer = answer.toLowerCase().trim();
+    const length = Math.min(word.length, answer.length);
+    let distance = Math.abs(word.length - answer.length);
+    for (let index = 0; index < length; index++) {
+      if (word[index] !== answer[index]) distance++;
     }
+    return (word.length - distance) / word.length >= 0.8;
+  }
 
-    // Sequence:
-        // client send chat messages to sever
-        // -> server: check chat Msg == answer and DrawTimer not expired and player != drawer
-        // -> rigth answer save Time for player when the answer was send
-        // -> send client "you have the right answer" -> other clients dont get the answer message in chat
-    /**
-     * Start the Draw and Guess phase
-     */
-    #startDrawAndGuess(){
-        console.log("Start Draw and Guess");
-
-        this.#sendWord(this.#word, broadcastTypes.onlyOneClient, this.#drawer.getCid());
-        this.#sendWord(this.#hangManWord, broadcastTypes.allInLobbyWithoutOneClient, this.#drawer.getCid());
-
-        this.#timeleft = this.#roundTimeout / 1000;
-        let revealLetterCount = Math.floor(this.#word.length * this.#revealeLetterRate);
-        let revealLetterIntervalTime = Math.ceil(this.#timeleft / (revealLetterCount + 1));
-        // Set a timer for the drawer phase
-        const drawTimer = setInterval(() => {
-            this.#sendTimer("Draw", this.#timeleft);
-
-            let allAnswered = this.#playerList.every((player) => player === this.#drawer ||
-                                                    this.#answerTimeList.some((answer) => answer.cid === player.getCid()));
-
-            // Reveal new letter in hangManWord
-            if(this.#timeleft !== (this.#roundTimeout / 1000) && this.#timeleft > 0 && this.#timeleft % revealLetterIntervalTime === 0){
-                //console.log(this.#timeleft);
-                this.#revealNewLetterInHangManWord();
-                this.#sendWord(this.#hangManWord, broadcastTypes.allInLobbyWithoutOneClient, this.#drawer.getCid());
-            }
-
-            if(this.#timeleft <= 0 || allAnswered){
-                clearInterval(drawTimer);
-                this.#state = stateTypes.drawAndGuessEnded;
-                this.#nextState();
-            }
-            this.#timeleft -= 1;
-        }, 1000);
+  /**
+   * Records the guess and broadcasts a localized-event payload without the guessed word.
+   * @param {Client} player Guessing player.
+   * @param {Date} timestamp Server receipt time.
+   * @param {import("./chat.js")} chat Lobby history.
+   * @returns {boolean} Whether the guess was recorded.
+   */
+  addAnswer(player, timestamp, chat) {
+    if (player === this.#drawer || this.#answers.has(player)) return false;
+    this.#answers.set(player, timestamp);
+    const name = player.getName();
+    chat.addMessage(player.getCid(), '', timestamp, name, 'guessed');
+    for (const member of this.#players) {
+      this.#send(member, responses.chatMsg, '', { name, kind: 'guessed', own: player === member });
     }
+    return true;
+  }
 
-    /**
-     * End the round, calculate the points, disable overlays and show the word
-     */
-    #endRound(){
-        console.log("End Round");
+  /**
+   * Sends the sorted, current score list to all connected lobby members.
+   */
+  sendUserList() {
+    this.#broadcast(responses.userList, this.#playerResults());
+  }
 
-        this.#answerTimeList.sort(function(answer1, answer2){
-            return answer1.timestamp - answer2.timestamp;
-        });
-
-        let maxLength = Math.max(this.#answerTimeList.length, this.#playerList.length - 1);
-        if(maxLength !== 0){
-            this.#roundResultList = [];
-            let maxPointsGuesser = this.#maxPointsGuesser;
-            let pointGradiation = Math.ceil(maxPointsGuesser / maxLength);
-
-            // Set Points for answers
-            this.#answerTimeList.forEach((answer) => {
-                let playerPoint = this.#pointList.find((playerPoint) => playerPoint.player.getCid() === answer.cid);
-
-                if(playerPoint){
-                    playerPoint.points += Math.ceil(maxPointsGuesser);
-                    this.#roundResultList.push({name: playerPoint.player.getName(), pointsAdded : maxPointsGuesser});
-                    maxPointsGuesser -= pointGradiation;
-                }
-            });
-
-            // Add no answer Players in resultList with +0 Points
-            this.#playerList.forEach((player) => {
-                let hasAnswered = this.#answerTimeList.some(answer => answer.cid === player.getCid());
-                if(!hasAnswered && player !== this.#drawer){
-                    this.#roundResultList.push({name: player.getName(), pointsAdded : 0});
-                }   
-            });
-
-            // Set Points for Drawer 
-            let playerPointDrawer = this.#pointList.find((playerPoint) => playerPoint.player.getCid() === this.#drawer.getCid());
-            playerPointDrawer.points += Math.ceil(this.#maxPointsDrawer / maxLength * this.#answerTimeList.length);
-            this.#roundResultList.push({name: this.#drawer.getName(), pointsAdded : Math.ceil(this.#maxPointsDrawer / maxLength * this.#answerTimeList.length)});
-
-            // Sort decendent results
-            this.#roundResultList.sort(function(result1, result2){
-                return result2.pointsAdded - result1.pointsAdded;
-            });  
-        }
-
-        // disable draw permission of current drawer
-        this.#sendDrawPermission(false);
-
-        // update playerList
-        this.sendUserList(this.#playerList);
-
-        // show answer word all player
-        this.#sendWord(this.#word, broadcastTypes.allInLobby);
-
-        this.#state = stateTypes.roundEnded;
-        this.#nextState();
+  /**
+   * Sends the current clock, score phase and role-appropriate hint or results to one member.
+   * @param {Client} player Joining or resuming player.
+   */
+  sendReconnectData(player) {
+    if (this.#phase === 'waiting') return;
+    this.#sendCycle(player);
+    this.#sendClock(player);
+    if (this.#phase === 'Word') this.#sendChoices(player);
+    if (this.#phase === 'Draw') {
+      this.#send(player, responses.drawPermission, this.canDraw(player));
+      this.#sendHint(player);
     }
-
-    /**
-     * End the game, reset the game and TODO: show the final points
-     */
-    #endGame(){
-        console.log("End Game");
-
-        // Reset Display Word
-        this.#sendWord("", broadcastTypes.allInLobby);
-
-        // show game end in timer overlay
-        this.#sendTimer("End","");
-
-        // Reset Drawer Icon UserList
-        this.#drawer = null;
-        this.sendUserList(this.#playerList);
-
-        this.#state = stateTypes.gameEnded;
-
-        // Send Game EndResult List
-        this.#sendEndGameResultList();
+    if (this.#phase === 'NextRound' || this.#phase === 'End') {
+      this.#send(player, responses.word, this.#word);
+      if (this.#roundResults.length) this.#send(player, responses.roundResultList, this.#roundResults);
     }
+    if (this.#phase === 'End') this.#send(player, responses.gameResultList, this.#playerResults());
+  }
 
-    /**
-     * Get the current state of the game
-     * @returns {int} current state of the game
-     */
-    getState(){
-        return this.#state;
-    }
+  /**
+   * @returns {PlayerResult[]} Current members sorted by total points.
+   */
+  #playerResults() {
+    return this.#players.map((player, index) => ({
+      name: player.getName(),
+      points: this.#scores.get(player) || 0,
+      isDrawer: player === this.#drawer,
+      isHost: index === 0
+    })).sort((a, b) => b.points - a.points);
+  }
 
-    /**
-     * Execute the next state of the game
-     */
-    #nextState(){
-        if(stateTypes.gameStarted === this.#state){
-            this.#startRound();
-        } else if (stateTypes.roundStarted === this.#state){
-            this.#selectDrawer();
-        } else if (stateTypes.drawerSelected === this.#state){
-            this.#selectWord();
-        } else if (stateTypes.wordSelected === this.#state){
-            if(this.#word){
-                this.#startDrawAndGuess();
-            } else {
-                this.#endRound();
-            }
-        } else if (stateTypes.drawAndGuessEnded === this.#state){
-            this.#endRound();
-        } else if (stateTypes.roundEnded === this.#state){
-            if(this.#playerQueue.length === 0 && this.#totalCycle === this.#currentCycle){
-                this.#endGame();
-            } else {
-                this.#startRound();
-            }
-        }
-    }
+  #sendChoices(player) {
+    if (player === this.#drawer) this.#send(player, responses.wordChoiceList, this.#choices);
+    else this.#send(player, responses.choosingWordNotification, this.#drawer.getName());
+  }
 
-    /**
-     * Get the current drawer
-     * @returns {Client} drawer
-     */
-    getDrawer(){
-        return this.#drawer;
-    }
+  #sendHint(player) {
+    this.#send(player, responses.word, player === this.#drawer ? this.#word : this.#hint.join(''));
+  }
 
-    /**
-     * Check if the client has the permission to draw
-     * @param {string} cid client unique ID
-     * @returns {boolean} true if the client has the permission to draw
-     */
-    hasPermissionToDraw(cid){
-        return this.#drawer && this.#drawer.getCid() === cid && this.#state === stateTypes.wordSelected;   // after wordSelected
-    }
+  #sendClock(player) {
+    const clock = { time: this.#time, timetype: this.#phase };
+    if (player) this.#send(player, responses.clock, clock);
+    else this.#broadcast(responses.clock, clock);
+  }
 
-    /**
-     * Set the word for the drawer
-     * @param {string} word choosen word
-     * @param {string} cid client unique ID
-     */
-    setWord(word, cid) {
-        if (this.#state === stateTypes.drawerSelected && this.#drawer.getCid() === cid) {
+  #sendCycle(player) {
+    const count = { current: this.#cycle, total: this.#totalCycles };
+    if (player) this.#send(player, responses.cycleCount, count);
+    else this.#broadcast(responses.cycleCount, count);
+  }
 
-            clearInterval(this.#wordSelectionTimer);
-            this.#word = word;
+  #send(player, type, data, fields) {
+    this.#server.send(player.getCid(), type, data, fields);
+  }
 
-            // get RevealOrder of HangManWord Letter and initilize hangManWord
-            this.#revealeWordOrder = [];
-            this.#hangManWord = "";
-            for(let i = 0; i < this.#word.length; i++){
-                this.#revealeWordOrder.push({pos: i, random: Math.random()});
-                this.#hangManWord += "_";
-            }
-            this.#revealeWordOrder.sort(function(letter1, letter2) {
-                return letter1.random - letter2.random;
-            });
-
-            // Remove Word from Dict
-            this.#dictionary.removeWord(this.#word);
-
-            // Board leeren
-            this.#board.clear();
-
-            // Clear Board Message
-            let jsonMessageClear = JSON.stringify({
-                type: responseTypes.initWhiteCanvas,
-                data: [0]
-            });
-
-            this.#server.broadcastWsMessage(
-                null,
-                jsonMessageClear,
-                false,
-                broadcastTypes.allInLobby,
-                this.#playerList
-            );
-
-            // End Choosing Word Notification
-            let jsonMessageGuesser = JSON.stringify({
-                type: responseTypes.endChoosingWordNotification,
-                data: this.#drawer.getName()
-            });
-            this.#server.broadcastWsMessage(
-                this.#drawer.getCid(),
-                jsonMessageGuesser,
-                false,
-                broadcastTypes.allInLobbyWithoutOneClient,
-                this.#playerList
-            );
-            this.#state = stateTypes.wordSelected;
-            this.#nextState();
-        }
-    }
-
-    /**
-     *  Check if the game is not started
-     * @returns {boolean} true if the game is not started
-     */
-    checkGameNotStarted(){
-        if(this.#state === null || this.#state == stateTypes.gameEnded){
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * Checks if the provided answer matches the word with a certain accuracy rate.
-     *
-     * @param {string} answer - The answer to be checked against the word.
-     * @returns {boolean} - Returns true if the accuracy of the answer is greater than or equal to the required accuracy rate, otherwise false.
-     */
-    checkAnswer(answer){
-        if(this.#state === stateTypes.wordSelected){
-            let distanz = 0;
-            let word = this.#word.toLowerCase().trim();
-            let answerWord = answer.toLowerCase().trim();
-
-            const minLaenge = Math.min(word.length, answerWord.length);
-            const maxLaenge = Math.max(word.length, answerWord.length);
-            
-            // Count failed letters
-            for (let i = 0; i < minLaenge; i++) {
-                if (word[i] !== answerWord[i]) {
-                        distanz++;
-                }
-            }
-            
-            // Adds the difference in length to the distance
-            distanz += maxLaenge - minLaenge;
-
-            let accuracy = (this.#word.length - distanz) / this.#word.length;
-            if(accuracy >= this.#wordCheckAccuracyRate){
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    checkChatPermission(cid){
-        let hasGuessed = this.#answerTimeList.some(answer => answer.cid === cid);
-        if((this.#state === stateTypes.wordSelected && hasGuessed === true)){
-            return false;
-        }
-        return true;
-    }
-
-    /**
-     * Check if the game is ended
-     * @returns {boolean} true if the game is ended
-     */
-    checkGameEnd(){
-        return this.#state === stateTypes.gameEnded;
-    }
-
-    /**
-     * Add the answer notifiaction to the chat and save the time of the answer
-     * @param {string} cid client unique ID
-     * @param {Date} timestamp timestamp of the answer
-     * @param {Chat} chat chat object
-     */
-    addAnswer(cid, timestamp, chat){
-        let isRightAnswerAdded = this.#answerTimeList.some(answer => answer.cid === cid);
-        if(!isRightAnswerAdded){
-            this.#answerTimeList.push({cid, timestamp});
-            let player = this.#playerList.find((player) => player.getCid() === cid);
-            let answerMsg = `${player.getName()} hat das gesuchte Wort erraten.`
-            this.#server.broadcastWsMessage(cid, JSON.stringify({
-                type: responseTypes.chatMsg,
-                data: answerMsg,
-                cid: null,
-                name: "Server"}), false, broadcastTypes.allInLobby, this.#playerList);
-            chat.addMessage(null, answerMsg, timestamp);
-        }
-    }
-
-    /**
-     * Add the player in the point list
-     * @param {*} player player Object to add
-     */
-    addPlayerInPointList(player){
-        if(this.#state !== null){
-            let isFound = this.#pointList.some(playerPointObj => playerPointObj.player === player);
-            if(!isFound){
-                this.#pointList.push({player : player, points : 0});
-            }
-        }
-    }
-
-    /**
-     * Send end Game Result List to all clients in Lobby
-     */
-    #sendEndGameResultList(){
-        let sendPlayerList = this.#createUserResultList(this.#playerList);
-
-        let jsonMessage = JSON.stringify({ type: responseTypes.gameResultList, data: sendPlayerList });
-        this.#server.broadcastWsMessage(null, jsonMessage, false, broadcastTypes.allInLobby, this.#playerList);
-    }
-
-    /**
-     * Send the UserList to the clients
-     * @param {Client[]} playerList list of players
-     */
-    sendUserList(playerList) {
-        let sendPlayerList = this.#createUserResultList(playerList);
-
-        let jsonMessage = JSON.stringify({ type: responseTypes.userList, data: sendPlayerList });
-        this.#server.broadcastWsMessage(null, jsonMessage, false, broadcastTypes.allInLobby, playerList);
-        
-    }
-
-    /**
-     * Create a list of players with the points
-     * @param {*} playerList list of players
-     * @returns {{name: string, points: int, isDrawer: boolean}[]} list of player with points
-     */
-    #createUserResultList(playerList){
-        let sendPlayerList = [];
-        playerList.forEach((player) => {
-            if(this.#state !== null){
-                let playerPoint = this.#pointList.find((playerPoint) => playerPoint.player === player);
-                if(playerPoint){
-                    sendPlayerList.push({ name: player.getName(), points: playerPoint.points, isDrawer: player === this.#drawer });
-                }
-            } else {
-                sendPlayerList.push({ name: player.getName(), points: 0, isDrawer: player === this.#drawer });
-            }
-        });
-
-        sendPlayerList.sort(function(result1, result2){
-            return result2.points - result1.points;
-        });
-
-        return sendPlayerList;
-    }
-
-    /**
-     * Send all necessary data by reconnect the client
-     * @param {string} cid client unique ID
-     */
-    sendReconnectData(cid){
-        if(this.#state == stateTypes.drawerSelected){
-            if(this.#drawer && this.#drawer.getCid() === cid){
-                this.#sendWordChoicesList();
-            } else if(this.#drawer && this.#drawer.getCid() !== cid){
-                this.#sendWordChoicesNotification(cid, broadcastTypes.onlyOneClient);
-            }
-        } else if (this.#state == stateTypes.wordSelected){
-            if(this.#drawer && this.#drawer.getCid() === cid){
-                this.#sendWord(this.#word, broadcastTypes.onlyOneClient, cid);
-                this.#sendDrawPermission(true);
-            } else if (this.#drawer && this.#drawer.getCid() !== cid){
-                this.#sendWord(this.#hangManWord, broadcastTypes.allInLobbyWithoutOneClient, this.#drawer.getCid());
-            }
-        } else if (this.#state == stateTypes.gameEnded){
-            this.#sendTimer("End","");
-        } 
-        
-        // In all States without null
-        if (this.#state !== null){
-            this.#sendCycle(cid, broadcastTypes.onlyOneClient);
-        }
-    }
-
-    //-------------------------------------
-    //------------HELP FUNCTIONS-----------
-    //-------------------------------------
-
-    /**
-     * Reveal a new letter in the hangManWord
-     */
-    #revealNewLetterInHangManWord(){
-        if(this.#revealeWordOrder[0] !== null){
-            let index = parseInt(this.#revealeWordOrder[0].pos);
-            // Replace Letter
-            this.#hangManWord = this.#hangManWord.substring(0, index) + this.#word[index] + this.#hangManWord.substring(index + 1);
-            this.#revealeWordOrder.shift();
-        }
-    }
-
-    /**
-     * Send the word choices list to the drawer
-     */
-    #sendWordChoicesList(){
-        let jsonMessageDrawer = JSON.stringify({type: responseTypes.wordChoiceList ,data: this.#wordChoicesList});
-        this.#server.broadcastWsMessage(this.#drawer.getCid(), jsonMessageDrawer, false, broadcastTypes.onlyOneClient);
-    }
-
-    /**
-     * Send remove word choices list to the drawer
-     */
-    #sendRemoveWordChoicesList(){
-        let jsonMessageDrawer = JSON.stringify({type: responseTypes.removeWordChoiceList ,data: null});
-        this.#server.broadcastWsMessage(this.#drawer.getCid(), jsonMessageDrawer, false, broadcastTypes.onlyOneClient);
-    }
-
-    /**
-     * Send the word choices notification to the guesser
-     * @param {string} broadcastType broadcast type
-     */
-    #sendWordChoicesNotification(cid, broadcastType){
-        let jsonMessageGuesser = JSON.stringify({type: responseTypes.choosingWordNotification, data: this.#drawer.getName()});
-        this.#server.broadcastWsMessage(cid, jsonMessageGuesser, false, broadcastType, this.#playerList);
-    }
-
-    /**
-     * Send the whole word
-     * @param {string} word word to send
-     * @param {string} broadcastType broadcast type
-     * @param {string?} cid client unique ID (optional)
-     */
-    #sendWord(word, broadcastType, cid){
-        let jsonMessage = JSON.stringify({type: responseTypes.word, data: word});
-        this.#server.broadcastWsMessage(cid, jsonMessage, false, broadcastType, this.#playerList);
-    }
-
-    /**
-     * Send the timer to the clients
-     * @param {string} timerType type of timer
-     * @param {string} time time to send
-     */
-    #sendTimer(timerType, time){
-        let jsonMessage = JSON.stringify({type: responseTypes.clock, data: {time: time, timetype: timerType}});
-        this.#server.broadcastWsMessage(null, jsonMessage, false, broadcastTypes.allInLobby, this.#playerList);
-    }
-
-    /**
-     * Send the draw permission to the drawer (enabled or disabled)
-     * @param {*} isEnabled true if the drawer has the permission to draw
-     */
-    #sendDrawPermission(isEnabled){
-        let jsonMessage = JSON.stringify({type: responseTypes.drawPermission, data: isEnabled});
-        this.#server.broadcastWsMessage(this.#drawer.getCid(), jsonMessage, false, broadcastTypes.onlyOneClient);
-    }
-
-    /**
-     * Send the current und total cycle to the clients
-     * @param {string?} cid client unique ID
-     * @param {string} broadcastType broadcastType
-     */
-    #sendCycle(cid, broadcastType){
-        let jsonMessage = JSON.stringify({type: responseTypes.cycleCount, data: {current : this.#currentCycle, total : this.#totalCycle}});
-        this.#server.broadcastWsMessage(cid, jsonMessage, false, broadcastType, this.#playerList);
-    }
-}
+  #broadcast(type, data) {
+    this.#server.broadcast(this.#players, type, data);
+  }
+};
