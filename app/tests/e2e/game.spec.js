@@ -1,0 +1,188 @@
+const { test, expect } = require('@playwright/test');
+
+const createRoom = async (page, username, room, code) => {
+  await page.goto('/');
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await page.getByLabel('Your name').fill(username);
+  await page.getByRole('button', { name: 'Create a lobby' }).click();
+  await page.getByLabel('Lobby name').fill(room);
+  await page.getByLabel('Rounds', { exact: true }).fill('1');
+  if (code) {
+    await page.getByLabel('Visibility').selectOption('private');
+    await page.locator('#create-form').getByLabel('Access code').fill(code);
+  }
+  await page.getByRole('button', { name: 'Create a lobby' }).click();
+  await expect(page.getByRole('heading', { name: room })).toBeVisible();
+};
+
+const joinRoom = async (page, username, room, url = '/') => {
+  await page.goto(url);
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await page.getByLabel('Your name').fill(username);
+  await page.getByRole('button', { name: 'Join a lobby' }).click();
+  if (url === '/') await page.locator('.lobby-card').filter({ has: page.getByRole('heading', { name: room, exact: true }) }).getByRole('button', { name: 'Join', exact: true }).click();
+};
+
+async function pickWord(page) {
+  const button = page.locator('#word-choices button').first();
+  await expect(button).toBeVisible();
+  const word = await button.textContent();
+  await button.click();
+  await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeVisible();
+  return word;
+}
+
+async function chat(page, text, pressEnter = false) {
+  const input = page.locator('#chat-input');
+  await input.fill(text);
+  if (pressEnter) await input.press('Enter');
+  else await page.getByRole('button', { name: 'Send', exact: true }).click();
+}
+
+const pixel = (page, x, y) => page.locator('#canvas').evaluate((canvas, { x, y }) =>
+  [...canvas.getContext('2d').getImageData(Math.floor(x * canvas.width / 600), Math.floor(y * canvas.height / 400), 1, 1).data], { x, y });
+
+const viewports = [
+  [320, 568], [360, 640], [390, 844], [430, 932], [844, 390],
+  [768, 1024], [1024, 768], [1366, 768], [1920, 1080]
+];
+
+async function noOverflow(page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+}
+
+test('plays two turns across desktop and phone, including drawing, chat, resize and scores', async ({ browser, page, browserName }) => {
+  const room = `Draw together ${browserName}`;
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2, locale: 'en-US' });
+  try {
+    const guest = await phone.newPage();
+    await createRoom(page, 'Alex', room);
+    await joinRoom(guest, 'Sami', room);
+    await expect(guest.getByRole('heading', { name: room })).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Start game' })).toBeHidden();
+    await expect(page.locator('#room-players')).toContainText('Sami');
+    await page.getByRole('button', { name: 'Start game' }).click();
+    const word = await pickWord(page);
+    const canvas = page.locator('#canvas');
+    const box = await canvas.boundingBox();
+    await page.mouse.move(box.x + box.width * .15, box.y + box.height * .25);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * .6, box.y + box.height * .25, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(() => pixel(guest, 210, 100)).toEqual([0, 0, 0, 255]);
+
+    await page.getByRole('button', { name: 'Red', exact: true }).click();
+    await page.getByRole('button', { name: 'Fill', exact: true }).click();
+    await canvas.click({ position: { x: 10, y: 10 } });
+    await expect.poll(() => pixel(guest, 10, 10)).toEqual([255, 0, 0, 255]);
+    await expect.poll(() => pixel(guest, 210, 100)).toEqual([0, 0, 0, 255]);
+
+    await guest.locator('#chat-input').fill('Grüße 👋');
+    for (const [width, height] of viewports) {
+      await guest.setViewportSize({ width, height });
+      await noOverflow(guest);
+      await expect(guest.getByRole('timer')).toBeVisible();
+      await expect(guest.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+      await expect(guest.locator('#chat-input')).toHaveValue('Grüße 👋');
+      await expect.poll(() => pixel(guest, 210, 100)).toEqual([0, 0, 0, 255]);
+    }
+    await guest.setViewportSize({ width: 390, height: 844 });
+    const draft = guest.locator('#chat-input');
+    await draft.dispatchEvent('compositionstart');
+    await draft.press('Enter');
+    await expect(draft).toHaveValue('Grüße 👋');
+    await expect(page.locator('#chat-feed')).not.toContainText('Grüße 👋');
+    await draft.dispatchEvent('compositionend');
+    await draft.press('Enter');
+    await expect(page.locator('#chat-feed')).toContainText('Sami: Grüße 👋');
+    await expect(guest.locator('#chat-feed').getByText('You: Grüße 👋')).toHaveCount(1);
+
+    await chat(guest, word);
+    await expect(guest.locator('#chat-feed')).toContainText('You guessed it!');
+    await expect(page.locator('#round-scores')).toContainText('+150 Points');
+    await expect(page.locator('#round-scores')).toContainText('+100 Points');
+
+    const secondWord = await pickWord(guest);
+    const mobileBox = await guest.locator('#canvas').boundingBox();
+    if (browserName === 'firefox') {
+      await guest.mouse.click(mobileBox.x + mobileBox.width / 2, mobileBox.y + mobileBox.height / 2);
+    } else {
+      await guest.touchscreen.tap(mobileBox.x + mobileBox.width / 2, mobileBox.y + mobileBox.height / 2);
+    }
+    await expect.poll(() => pixel(page, 300, 200)).toEqual([0, 0, 0, 255]);
+    await guest.getByRole('button', { name: 'Clear', exact: true }).click();
+    await guest.getByRole('button', { name: 'Clear drawing', exact: true }).click();
+    await expect.poll(() => pixel(page, 300, 200)).toEqual([255, 255, 255, 255]);
+
+    await chat(page, secondWord, true);
+    await expect(page.getByRole('heading', { name: 'Game results' })).toBeVisible();
+    await expect(guest.getByRole('heading', { name: 'Game results' })).toBeVisible();
+    await expect(guest.locator('#final-scores').getByText('250 Points')).toHaveCount(2);
+    await guest.getByRole('button', { name: 'Back to waiting room' }).click();
+    await guest.getByRole('button', { name: 'Leave lobby' }).click();
+    await expect(guest.getByRole('heading', { name: 'Find a lobby' })).toBeVisible();
+  } finally {
+    await phone.close();
+  }
+});
+
+test('keeps private invitations behind their access code and resumes the same room', async ({ browser, page, browserName }) => {
+  const room = `Private club ${browserName}`;
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+  await createRoom(page, 'Mika', room, 'blue chalk');
+  await page.getByRole('button', { name: 'Copy invite link' }).click();
+  const link = await page.locator('#manual-link').inputValue();
+  expect([...new URL(link).searchParams.keys()]).toEqual(['lobby']);
+  expect(link).not.toContain('blue chalk');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  const visitor = await browser.newContext({ locale: 'en-US' });
+  try {
+    const guest = await visitor.newPage();
+    let route;
+    await guest.routeWebSocket('**/ws', ws => {
+      route = ws;
+      ws.connectToServer();
+    });
+    await joinRoom(guest, 'Jules', room, link);
+    await expect(guest.getByRole('dialog')).toBeVisible();
+    await guest.getByRole('dialog').getByLabel('Access code').fill('different');
+    await guest.getByRole('dialog').getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(guest.getByRole('dialog')).toContainText('Could not join');
+    await guest.getByRole('dialog').getByLabel('Access code').fill('blue chalk');
+    await guest.getByRole('dialog').getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(guest.getByRole('heading', { name: room })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await pickWord(page);
+    await page.locator('#canvas').click();
+    await expect.poll(() => pixel(guest, 300, 200)).toEqual([0, 0, 0, 255]);
+    await chat(guest, 'Before reconnect');
+    await expect(page.locator('#chat-feed')).toContainText('Before reconnect');
+    await route.close({ code: 4000, reason: 'Connection interrupted in test' });
+    await expect(guest.getByText('Reconnecting', { exact: true }).or(guest.getByText('Connection interrupted', { exact: true }))).toBeVisible();
+    await expect(guest.getByText('Connection and lobby restored.', { exact: true })).toBeVisible();
+    await expect.poll(() => pixel(guest, 300, 200)).toEqual([0, 0, 0, 255]);
+    await expect(guest.locator('#chat-feed').getByText('You: Before reconnect')).toHaveCount(1);
+    await expect(guest.locator('#chat-input')).toBeEditable();
+  } finally {
+    await visitor.close();
+  }
+});
+
+test('home stays usable at every requested viewport and preserves name and language', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  for (const [width, height] of viewports) {
+    await page.setViewportSize({ width, height });
+    await noOverflow(page);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Draw. Guess. Laugh.');
+    await expect(page.getByRole('button', { name: 'Join a lobby' })).toBeEnabled();
+  }
+  await page.getByLabel('Your name').fill('Hélène');
+  await page.getByRole('button', { name: 'Join a lobby' }).click();
+  await expect(page.getByRole('heading', { name: 'Find a lobby' })).toBeVisible();
+  await page.getByLabel('Language').selectOption('de');
+  await expect(page.getByRole('heading', { name: 'Lobbys entdecken' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Dein Name')).toHaveValue('Hélène');
+});

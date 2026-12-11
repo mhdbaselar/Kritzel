@@ -106,4 +106,24 @@ describe('game rules', () => {
     expect(server.send.mock.calls.some(([id, type]) => id === guest.getCid() && type === responses.wordChoiceList)).toBe(true);
     game.dispose();
   });
+
+  it('advances the configured round after all players in the queue have drawn', () => {
+    vi.useFakeTimers();
+    const server = { send: vi.fn(), broadcast: vi.fn() };
+    const game = new Game(server, new Board(20, 12, 0), [host, guest]);
+    game.start(2, 60);
+    for (const [drawer, guesser] of [[host, guest], [guest, host]]) {
+      vi.advanceTimersByTime(5000);
+      const [, , words] = server.send.mock.calls.findLast(([id, type]) =>
+        id === drawer.getCid() && type === responses.wordChoiceList);
+      game.setWord(words[0], drawer);
+      game.addAnswer(guesser, new Date(), new Chat());
+      vi.advanceTimersByTime(1000);
+    }
+    vi.advanceTimersByTime(5000);
+    expect(server.broadcast.mock.calls.findLast(([, type]) => type === responses.cycleCount)[2])
+      .toEqual({ current: 2, total: 2 });
+    expect(server.send.mock.calls.findLast(([, type]) => type === responses.wordChoiceList)[0]).toBe(host.getCid());
+    game.dispose();
+  });
 });
