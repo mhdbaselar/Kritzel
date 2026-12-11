@@ -5,10 +5,12 @@ const { width, height, colors } = board;
 const maxPendingSegments = 96;
 const previewLifetime = 1500;
 
+/** @typedef {{x: number, y: number}} Point */
+
 /**
  * Overlays only pending local stroke segments. The authoritative raster is owned by createCanvas.
  * @param {function(): void} repaint Schedules a frame when the overlay changes asynchronously.
- * @returns {{add: Function, acknowledge: function(number): void, clear: function(): void,
+ * @returns {{add: function(number, Point, Point, number, number): void, acknowledge: function(number): void, clear: function(): void,
  *   paint: function(CanvasRenderingContext2D, number, number): void}} Preview controls.
  */
 export function createStrokePreview(repaint) {
@@ -31,8 +33,8 @@ export function createStrokePreview(repaint) {
     /**
      * Adds the exact integer segment sent to the server, or a dot when the stroke starts.
      * @param {number} sequence Sequence number on the drawing request.
-     * @param {{x: number, y: number}} from Previous sent point.
-     * @param {{x: number, y: number}} to New sent point.
+     * @param {Point} from Previous sent point.
+     * @param {Point} to New sent point.
      * @param {number} color Palette index, including the board background for erasing.
      * @param {number} radius Brush radius in logical pixels.
      */
@@ -54,12 +56,19 @@ export function createStrokePreview(repaint) {
         repaint();
       }
     },
+    /** Discards every pending segment and schedules repaint of the authoritative board alone. */
     clear() {
       if (!pending.length) return;
       pending.length = 0;
       expire();
       repaint();
     },
+    /**
+     * Renders opaque preview pixels on a transparent logical layer and scales it over the displayed board.
+     * @param {CanvasRenderingContext2D} context Visible board context.
+     * @param {number} displayWidth Backing-store width in physical pixels.
+     * @param {number} displayHeight Backing-store height in physical pixels.
+     */
     paint(context, displayWidth, displayHeight) {
       if (!pending.length) return;
       if (!layer) {

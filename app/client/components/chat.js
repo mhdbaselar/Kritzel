@@ -1,10 +1,16 @@
 import { byId, element } from './dom.js';
 
 /**
+ * @typedef {import("../state/game-state.js").GameState} GameState
+ * @typedef {import("../translations/index.js").Translator} Translator
+ * @typedef {{render: function(GameState, Partial<GameState>, Translator): void, reject: function(): void}} ChatControls
+ */
+
+/**
  * Binds the native chat form and maintains draft, acknowledgment and scroll state.
  * @param {function(string): boolean} send Queues the user's message when connected.
  * @param {function(): void} onSendFailure Reports a missing server acknowledgment.
- * @returns {{render: Function, reject: function(): void}} Incremental renderer and rejection handler.
+ * @returns {ChatControls} Incremental renderer and rejection handler.
  */
 export function initChat(send, onSendFailure) {
   const input = byId('chat-input');
@@ -27,6 +33,7 @@ export function initChat(send, onSendFailure) {
     if (feed.clientHeight) follow = feed.scrollHeight - feed.clientHeight - feed.scrollTop <= 24;
   });
 
+  /** Clears the pending acknowledgment timer so another message can be submitted. */
   function unlock() {
     if (pending) clearTimeout(pending.timer);
     pending = null;
@@ -48,6 +55,7 @@ export function initChat(send, onSendFailure) {
     };
   });
 
+  /** Keeps the latest message in view while the reader is following the chat. */
   function scroll() {
     if (follow && feed.clientHeight) feed.scrollTop = feed.scrollHeight;
   }
@@ -68,7 +76,7 @@ export function initChat(send, onSendFailure) {
 
   /**
    * @param {import("../state/game-state.js").ChatMessage} message Chat entry.
-   * @param {Function} t Translator.
+   * @param {Translator} t Translator.
    * @returns {string} Text used for the chat preview or guess feedback.
    */
   function description(message, t) {
@@ -78,7 +86,7 @@ export function initChat(send, onSendFailure) {
 
   /**
    * @param {import("../state/game-state.js").ChatMessage} message Chat entry.
-   * @param {Function} t Translator.
+   * @param {Translator} t Translator.
    * @returns {HTMLElement} Safely rendered chat item.
    */
   function messageNode(message, t) {
@@ -92,6 +100,12 @@ export function initChat(send, onSendFailure) {
   }
 
   return {
+    /**
+     * Updates the visible history and controls without replacing the input or its draft.
+     * @param {GameState} state Current application state.
+     * @param {Partial<GameState>} previous Prior render state.
+     * @param {Translator} t Translator.
+     */
     render(state, previous, t) {
       const languageChanged = state.language !== previous.language;
       if (state.connection !== 'connected') unlock();
@@ -129,6 +143,7 @@ export function initChat(send, onSendFailure) {
         follow = true;
       }
     },
+    /** Unlocks the composer after a server rejection and keeps the unsent draft. */
     reject() {
       unlock();
     }

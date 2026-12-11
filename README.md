@@ -6,7 +6,7 @@ Kritzel is a browser game for two or more players. One player picks a word and d
 
 - Create a public or code-protected lobby, join a listed room, or let Kritzel pick an open public room.
 - Copy an invitation link. Guests in a private lobby enter the access code separately.
-- Draw with a mouse, touch or stylus. Use the pen, eraser, fill tool, brush sizes and color palette.
+- Draw with a mouse, touch or stylus. The pen and eraser remember separate radii in logical pixels. The pen offers 1, 3, 6 and 10 pixels. The eraser offers 5, 10, 15 and 25 pixels and starts at 15. The fill tool uses the selected color.
 - Clear the canvas with the trash button. Undo restores the previous drawing in one step and keeps every player in sync. The current drawer can undo up to 30 actions per turn.
 - Chat or submit guesses with the browser's native input. See turn scores and the final rankings.
 - Change the interface between German and English and select a light or dark theme. The game uses a German dictionary.
@@ -85,7 +85,7 @@ npx playwright install chromium firefox webkit
 npm run test:e2e
 ```
 
-Playwright builds and launches an isolated local production server. The scenarios use separate browser contexts for players and cover the nine requested viewport sizes, drawing and guessing, private invitations, results and reconnects. To run one browser, use `npm run test:e2e -- --project=chromium`.
+Playwright builds and launches an isolated local production server. Separate player contexts cover compact viewports, drawing and guessing, private invitations, results and reconnects. The tests also check delayed and rejected drawing requests, undo across both clients, and preserved chat drafts when the word picker opens. To run one browser, use `npm run test:e2e -- --project=chromium`.
 
 ## Limitations
 

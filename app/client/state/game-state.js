@@ -9,8 +9,34 @@ import { responses as types, limits, board } from '../../shared/protocol.json';
  * @typedef {{tool: "pen"|"eraser"|"fill", color: number, thickness: number}} Brush
  * @typedef {{tool: Brush["tool"], color: number, sizes: BrushSizes}} DrawingTools
  * @typedef {{time: number|"", timetype: "NextRound"|"Word"|"Draw"|"End"}} Clock
- * @typedef {{players: Player[], phase: string, clock: ?Clock, cycle: ?{current: number, total: number}, canDraw: boolean, canUndo: boolean, chat: ChatMessage[], canChat: boolean, choices: string[], choosing: string, word: string, roundResults: ?{name: string, pointsAdded: number}[], gameResults: ?Player[]}} RoundState
- * @typedef {RoundState & {language: string, username: string, view: string, connection: string, panel: string, lobbies: LobbySummary[], lobbyListStatus: string, lobby: ?LobbyDetails, tool: DrawingTools, notice: ?{key: string, tone?: string}, pending: ?{kind: string}}} GameState
+ * @typedef {{name: string, pointsAdded: number}} TurnScore
+ * @typedef {"waiting"|"NextRound"|"Word"|"Draw"|"End"} Phase
+ */
+
+/**
+ * @typedef {object} RoundState
+ * @property {Player[]} players Latest server scoreboard.
+ * @property {Phase} phase Current server phase.
+ * @property {?Clock} clock Latest countdown value.
+ * @property {?{current: number, total: number}} cycle Current and configured cycle count.
+ * @property {boolean} canDraw Server permission to draw this turn.
+ * @property {boolean} canUndo Server-reported history availability.
+ * @property {ChatMessage[]} chat Ordered visible chat history.
+ * @property {boolean} canChat Whether the player can submit chat messages.
+ * @property {string[]} choices Private word options for the drawer.
+ * @property {string} choosing Name of the player choosing a word.
+ * @property {string} word Role-appropriate hint, current word, or revealed answer.
+ * @property {?TurnScore[]} roundResults Points awarded on the last turn.
+ * @property {?Player[]} gameResults Final rankings, when available.
+ */
+
+/**
+ * @typedef {RoundState & {language: string, username: string, view: string, connection: string,
+ *   panel: string, lobbies: LobbySummary[], lobbyListStatus: string, lobby: ?LobbyDetails,
+ *   tool: DrawingTools, notice: ?{key: string, tone?: string}, pending: ?{kind: string}} GameState
+ */
+
+/**
  * @returns {RoundState} Fresh per-game fields.
  */
 const game = () => ({
@@ -35,7 +61,7 @@ export function initialState(preferences = {}) {
 /**
  * Maps a validated response to the fields that need to change, without mutating state.
  * @param {GameState} state Previous client state.
- * @param {{type: string, data: *, name?: string, own?: boolean, kind?: string}} message Validated server response.
+ * @param {import("../network/messages.js").ServerMessage} message Validated server response.
  * @returns {Partial<GameState>} State patch.
  */
 export function updateFromMessage(state, message) {

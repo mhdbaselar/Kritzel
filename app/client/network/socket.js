@@ -25,7 +25,7 @@ export function socketUrl(configured, pageUrl) {
  * Manages one socket, a per-tab resume token and bounded reconnect attempts.
  * @param {Object} options Connection callbacks and endpoint resolver.
  * @param {function(string): void} options.onStatus Receives connection status changes.
- * @param {function(Object): void} options.onMessage Receives validated messages in wire order.
+ * @param {function(import("./messages.js").ServerMessage): void} options.onMessage Receives validated messages in wire order.
  * @param {function(): string} options.url Resolves the endpoint for each attempt.
  * @returns {{connect: function(): void, disconnect: function(): void, forgetSession: function(): void, send: function(string, *=): boolean}} Connection controls. Sending returns true only when a request was queued on a ready socket.
  */
@@ -37,11 +37,13 @@ export function createConnection({ onStatus, onMessage, url }) {
   let ready = false;
   let token = readPreference('session', '', 'sessionStorage');
 
+  /** Discards the in-memory resume token and its tab-scoped copy. */
   function clearToken() {
     token = '';
     savePreference('session', token, 'sessionStorage');
   }
 
+  /** Publishes the interruption and schedules the next bounded reconnect attempt. */
   function retry() {
     onStatus('disconnected');
     if (attempt === retryDelays.length) {
@@ -51,6 +53,7 @@ export function createConnection({ onStatus, onMessage, url }) {
     retryTimer = setTimeout(open, retryDelays[attempt++]);
   }
 
+  /** Opens one socket and waits for the server's menu or lobby snapshot before enabling requests. */
   function open() {
     if (stopped || socket) return;
     ready = false;
@@ -91,6 +94,7 @@ export function createConnection({ onStatus, onMessage, url }) {
   }
 
   return {
+    /** Starts a connection or resets the retry delay after a manual retry. */
     connect() {
       if (socket) return;
       clearTimeout(retryTimer);
@@ -98,10 +102,12 @@ export function createConnection({ onStatus, onMessage, url }) {
       attempt = 0;
       open();
     },
+    /** Stops the connection and clears the token used to restore lobby membership. */
     forgetSession() {
       this.disconnect();
       clearToken();
     },
+    /** Closes the current socket and stops automatic retries. */
     disconnect() {
       stopped = true;
       clearTimeout(retryTimer);
@@ -110,6 +116,12 @@ export function createConnection({ onStatus, onMessage, url }) {
       ready = false;
       closing?.close();
     },
+    /**
+     * Queues a request only for a ready socket with room in its outgoing buffer.
+     * @param {string} messageType Protocol request identifier.
+     * @param {*} [messageBody] JSON-compatible payload.
+     * @returns {boolean} Whether the frame was queued.
+     */
     send(messageType, messageBody = null) {
       if (!ready || socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 262144) return false;
       try {

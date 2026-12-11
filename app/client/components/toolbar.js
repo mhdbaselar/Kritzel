@@ -7,7 +7,7 @@ const names = ['white', 'black', 'red', 'green', 'blue', 'yellow', 'magenta', 'c
  * Builds the palette and binds brush, tool and board history controls.
  * @param {function(Partial<import("../state/game-state.js").DrawingTools>): void} select Updates the selected brush and its settings.
  * @param {function("clear"|"undo"): boolean} command Sends a board command after closing any active stroke.
- * @param {function(string): string} translate Provides localized labels for the current tool.
+ * @param {import("../translations/index.js").Translator} translate Provides localized labels for the current tool.
  * @returns {function(import("../state/game-state.js").DrawingTools, boolean, boolean): void} Synchronizes toolbar visibility, selection and undo availability.
  */
 export function initToolbar(select, command, translate) {

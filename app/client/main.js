@@ -64,7 +64,7 @@ byId('invite-note').hidden = !invitation;
 
 /**
  * Applies validated server messages and dispatches drawing payloads directly to the pixel buffer.
- * @param {{type: string, data: *, name?: string, kind?: string, own?: boolean}} message
+ * @param {import("./network/messages.js").ServerMessage} message Validated server response.
  */
 function receive(message) {
   const { type, data } = message;
@@ -106,6 +106,11 @@ function receive(message) {
   }
 }
 
+/**
+ * Updates the notice region through the central state.
+ * @param {string} key Translation key.
+ * @param {"error"|"success"} [tone="error"] Visual treatment.
+ */
 function notify(key, tone = 'error') {
   store.update({ notice: { key, tone } });
 }
@@ -141,6 +146,9 @@ function request(kind, type, body) {
   }, 6500);
 }
 
+/**
+ * Requests the latest lobby list and records a loading error if the request times out.
+ */
 function loadLobbies() {
   clearTimeout(listTimer);
   if (connection.send(requests.getLobbyList)) {
@@ -151,6 +159,10 @@ function loadLobbies() {
   }
 }
 
+/**
+ * Switches between pre-lobby screens and refreshes the list on entry.
+ * @param {"home"|"lobbies"|"create"} view Target screen.
+ */
 function navigate(view) {
   const state = store.get();
   if (state.lobby || state.pending) return;
@@ -158,6 +170,9 @@ function navigate(view) {
   if (view === 'lobbies') loadLobbies();
 }
 
+/**
+ * Consumes the current invitation and removes its query parameter from browser history.
+ */
 function clearInvitation() {
   if (!invitation) return;
   invitation = null;
@@ -203,6 +218,9 @@ async function copyInvite() {
   }
 }
 
+/**
+ * Requests a server-side leave when online. An offline leave discards the resume token before reconnecting.
+ */
 function leave() {
   if (store.get().connection === 'connected') {
     request('leave', requests.leaveLobby);
@@ -268,6 +286,11 @@ for (const button of document.querySelectorAll('[data-panel-target]')) {
   button.addEventListener('click', () => store.update({ panel: button.dataset.panelTarget }));
 }
 
+/**
+ * Dispatches state changes to the shell, lobby, canvas, and game renderers.
+ * @param {import("./state/game-state.js").GameState} state Current state.
+ * @param {Partial<import("./state/game-state.js").GameState>} [previous] Snapshot before the patch.
+ */
 function render(state, previous = {}) {
   const languageChanged = state.language !== previous.language;
   const connectionChanged = state.connection !== previous.connection;

@@ -30,6 +30,8 @@ The server uses the existing 600 × 400 palette raster and integer line rasteriz
 
 The client retains the logical pixels in an offscreen canvas. Resizing changes the visible backing store according to the device pixel ratio and repaints the retained raster. The visible board keeps the 3:2 aspect ratio. Rendering uses the server's palette, with nearest-neighbor sampling so palette colors remain consistent across displays.
 
+The brush rasterizer shares a synchronous ES module between the browser and the CommonJS server. It computes the union of each row's disk spans so the server handles each affected pixel once per segment. [Node.js module interoperability](https://nodejs.org/docs/latest-v22.x/api/modules.html#loading-ecmascript-modules-using-require)
+
 For pen and eraser input, the drawer overlays recently queued segments using the same integer rasterizer as the server. The server sends a private acknowledgment after publishing its authoritative updates. That acknowledgment retires the corresponding preview, including for a rejected request. The client also drops previews on disconnect, loss of permission, and when it queues fill, clear or undo. Pending previews expire after 1.5 seconds and have a fixed size limit. Viewers only receive the server raster.
 
 Headless Chromium, on a local production build with two player contexts and symmetric WebSocket delays, gave these median times from pointer-down to the first changed pixel on the drawer's canvas. Each setting used seven samples. The interval includes animation-frame sampling.
@@ -41,6 +43,8 @@ Headless Chromium, on a local production build with two player contexts and symm
 | 200 ms | 247 ms | 14 ms |
 
 For a 600 × 400 diagonal erase on a filled board, the median of 21 local samples after six warm-up runs fell from 3.17 to 1.40 ms for radius 15 and from 7.24 to 2.05 ms for radius 25. Tests against the former rasterizer matched all 35 combinations of sampled segments and radii. These timings describe the tested machine and workload.
+
+The browser suite checks the drawing tools at 320 × 568 and 844 × 390, including 44-pixel targets, the board's aspect ratio, long player and word labels, and the final results. The 320 × 410 viewport represents reduced available screen space with the chat input focused. The client follows visual viewport resize events while that input has focus. Native on-screen keyboards, styluses and mobile browser controls still require device verification.
 
 The trash button sends a clear immediately. The server stores one undo snapshot for each completed pen or eraser stroke, fill, or clear that changes pixels. Undo restores the entire previous raster, drops any queued pixel deltas, and sends the restored board to all connected players. The current drawer can use the toolbar or Ctrl+Z / Cmd+Z outside editable fields. Both clear and undo go through the same server-side drawing permission check.
 

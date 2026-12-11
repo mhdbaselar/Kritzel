@@ -3,10 +3,11 @@ import { localize, readPreference, savePreference } from '../translations/index.
 
 /**
  * Keeps the persistent header, status region and active view in sync with the store.
- * @param {Function} onLanguage Receives the selected UI language.
- * @param {Function} onHome Returns to the home view.
- * @param {Function} onRetry Restarts the WebSocket connection attempts.
- * @returns {Function} Renders shell changes without replacing form inputs.
+ * @param {function(string): void} onLanguage Receives the selected UI language.
+ * @param {function(): void} onHome Returns to the home view.
+ * @param {function(): void} onRetry Restarts the WebSocket connection attempts.
+ * @returns {function(import("../state/game-state.js").GameState, Partial<import("../state/game-state.js").GameState>, import("../translations/index.js").Translator): void}
+ *   Updates the active view and header without replacing form inputs.
  */
 export function initShell(onLanguage, onHome, onRetry) {
   const language = byId('language');
@@ -14,6 +15,7 @@ export function initShell(onLanguage, onHome, onRetry) {
   const media = matchMedia('(prefers-color-scheme: dark)');
   let mode = readPreference('theme');
 
+  /** Applies the stored theme or system preference and exposes the toggle state. */
   function applyTheme() {
     const dark = mode === 'dark' || (!mode && media.matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';

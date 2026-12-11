@@ -16,6 +16,12 @@ const lobbyDetails = item => lobby(item) && integer(item.roundCount, ...limits.r
   integer(item.roundTimer, ...limits.roundTimer) && typeof item.isHost === 'boolean' && typeof item.canChat === 'boolean';
 const empty = value => value === null;
 
+/**
+ * The payload is validated by response type. Chat messages can also carry sender metadata.
+ * @typedef {{type: string, data: *, name?: string, kind?: "player"|"guessed", own?: boolean}} ServerMessage
+ */
+
+/** @type {Object<string, function(*, ServerMessage): boolean>} */
 const validators = {
   [types.cookie]: data => typeof data === 'string' && /^[a-f0-9-]{36}$/.test(data),
   [types.menu]: data => data === null || (record(data) && data.lostLobby === true),
@@ -53,7 +59,7 @@ const validators = {
 /**
  * Parses and validates incoming frames before exposing their data to the client.
  * @param {unknown} raw WebSocket event data.
- * @returns {{type: string, data: *, name?: string, kind?: string, own?: boolean}|null} Validated protocol response, or null for ignored input.
+ * @returns {?ServerMessage} Validated protocol response, or null for ignored input.
  */
 export function readMessage(raw) {
   if (typeof raw !== 'string' || raw.length > 9_000_000) return null;

@@ -3,7 +3,7 @@ import { byId, element } from '../components/dom.js';
 /**
  * Renders the current lobby list, including loading, empty and error states.
  * @param {import("../state/game-state.js").GameState} state Current application snapshot.
- * @param {Function} t Translator.
+ * @param {import("../translations/index.js").Translator} t Translator.
  * @param {function(import("../state/game-state.js").LobbySummary): void} join Handles the selected lobby.
  */
 export function renderLobbies(state, t, join) {
@@ -40,7 +40,7 @@ export function renderLobbies(state, t, join) {
 /**
  * Shows player settings and start controls according to server-provided permissions.
  * @param {import("../state/game-state.js").GameState} state Current application snapshot.
- * @param {Function} t Translator.
+ * @param {import("../translations/index.js").Translator} t Translator.
  */
 export function renderWaiting(state, t) {
   const lobby = state.lobby;

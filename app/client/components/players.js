@@ -4,7 +4,7 @@ import { element } from './dom.js';
  * Renders player names, roles and scores as safe text.
  * @param {HTMLElement} container Player list.
  * @param {import("../state/game-state.js").Player[]} players Current scoreboard.
- * @param {Function} t Translator.
+ * @param {import("../translations/index.js").Translator} t Translator.
  */
 export function renderPlayers(container, players, t) {
   container.replaceChildren(...players.map(player => {
@@ -29,7 +29,7 @@ export function renderPlayers(container, players, t) {
  * @param {HTMLElement} container Results list.
  * @param {?Array<{name: string, points?: number, pointsAdded?: number}>} results Entries in server rank order.
  * @param {"points"|"pointsAdded"} field Score field to display.
- * @param {Function} t Translator.
+ * @param {import("../translations/index.js").Translator} t Translator.
  */
 export function renderScores(container, results, field, t) {
   container.replaceChildren(...(results || []).map((result, index) => {

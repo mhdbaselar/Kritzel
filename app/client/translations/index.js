@@ -1,6 +1,8 @@
 import de from './de.json';
 import en from './en.json';
 
+/** @typedef {function(string, Object<string, string|number>=): string} Translator */
+
 const dictionaries = { de, en };
 
 /**

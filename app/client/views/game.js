@@ -1,6 +1,11 @@
 import { byId, element } from '../components/dom.js';
 import { renderScores } from '../components/players.js';
 
+/**
+ * Changes a text node only when its value changes, keeping live-region announcements tied to new information.
+ * @param {HTMLElement} node Target element.
+ * @param {string} value Plain text to display.
+ */
 function setText(node, value) {
   if (node.textContent !== value) node.textContent = value;
 }
@@ -9,7 +14,7 @@ function setText(node, value) {
  * Updates the current game view without rebuilding players, chat or the canvas on clock ticks.
  * @param {import("../state/game-state.js").GameState} state Current snapshot.
  * @param {Partial<import("../state/game-state.js").GameState>} previous Prior snapshot.
- * @param {Function} t Translator.
+ * @param {import("../translations/index.js").Translator} t Translator.
  * @param {function(string): void} selectWord Sends a selected option for server validation.
  */
 export function renderGame(state, previous, t, selectWord) {

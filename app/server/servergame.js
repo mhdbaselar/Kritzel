@@ -16,6 +16,7 @@ module.exports = class ServerGame {
 
   /**
    * Starts the shared drawing flush interval for all lobbies.
+   * Acknowledgments follow the authoritative updates they cover, including after a no-op.
    * @param {import("./tinyserver.js")} server WebSocket transport.
    */
   constructor(server) {
@@ -154,10 +155,19 @@ module.exports = class ServerGame {
     }
   }
 
+  /**
+   * @param {Client} client Player whose assigned lobby is being resolved.
+   * @returns {Lobby|undefined} Lobby if it still exists.
+   */
   #lobby(client) {
     return this.#lobbies.get(client.getLobbyID());
   }
 
+  /**
+   * Registers a new lobby and joins its creator as the first member.
+   * @param {Client} client Creator session.
+   * @param {import("./game/lobby.js").LobbySettings} settings Validated room settings.
+   */
   #create(client, settings) {
     const id = this.#nextLobbyId++;
     const lobby = new Lobby(this.#server, id, settings);
@@ -165,6 +175,10 @@ module.exports = class ServerGame {
     this.#enter(client, lobby);
   }
 
+  /**
+   * Joins a public room with an open seat, creating a default public room if needed.
+   * @param {Client} client Player who requested a random room.
+   */
   #joinRandom(client) {
     const open = [...this.#lobbies.values()].filter(lobby => lobby.settings.isPublic && lobby.hasSpace);
     if (open.length) {
@@ -203,6 +217,10 @@ module.exports = class ServerGame {
     this.#send(client, responses.showLobbyContent, lobby.details(client));
   }
 
+  /**
+   * Removes the active member, updates the remaining players, and installs the empty-lobby expiry callback.
+   * @param {Client} client Departing player. The caller manages the session's lobby association.
+   */
   #remove(client) {
     const lobby = this.#lobby(client);
     if (!lobby) return;
@@ -211,10 +229,19 @@ module.exports = class ServerGame {
     this.#sendLobbyInfo(lobby);
   }
 
+  /**
+   * Sends each connected player their permissions and the current room details.
+   * @param {Lobby} lobby Lobby with updated membership.
+   */
   #sendLobbyInfo(lobby) {
     for (const player of lobby.players) this.#send(player, responses.lobbyInfo, lobby.details(player));
   }
 
+  /**
+   * Sends chat history with sender-relative ownership and removes private session IDs from the payload.
+   * @param {Client} client History recipient.
+   * @param {Lobby} lobby Source of the bounded history.
+   */
   #sendChatHistory(client, lobby) {
     const history = lobby.chat.getMessages().map(({ cid, msg, name, kind }) => ({
       msg, name, kind, own: cid === client.getCid()
@@ -222,10 +249,21 @@ module.exports = class ServerGame {
     this.#send(client, responses.chatMsgList, history);
   }
 
+  /**
+   * @param {Client} client Target session.
+   * @param {string} type Protocol response identifier.
+   * @param {*} data JSON-compatible payload.
+   * @param {Object} [fields] Additional response properties.
+   */
   #send(client, type, data, fields) {
     this.#server.send(client.getCid(), type, data, fields);
   }
 
+  /**
+   * @param {Lobby} lobby Determines the current audience.
+   * @param {string} type Protocol response identifier.
+   * @param {*} data JSON-compatible payload.
+   */
   #broadcast(lobby, type, data) {
     this.#server.broadcast(lobby.players, type, data);
   }

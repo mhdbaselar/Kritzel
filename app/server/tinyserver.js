@@ -145,6 +145,11 @@ module.exports = class TinyServer {
     this.#send(this.#sockets.get(cid), JSON.stringify({ type, data, ...fields }));
   }
 
+  /**
+   * Writes a serialized response to an open socket. Terminates connections whose send buffer exceeds the backpressure limit.
+   * @param {WebSocket|undefined} socket Current socket for the recipient.
+   * @param {string} data Serialized response.
+   */
   #send(socket, data) {
     if (socket?.readyState !== WebSocket.OPEN) return;
     if (socket.bufferedAmount > 8 * 1024 * 1024) {

@@ -28,6 +28,7 @@ export function createCanvas(canvas, send) {
   let allowed = false;
   let tool;
 
+  /** Schedules one frame to composite the server raster and any pending local segments. */
   function paint() {
     if (renderFrame) return;
     renderFrame = requestAnimationFrame(() => {
@@ -66,6 +67,12 @@ export function createCanvas(canvas, send) {
     paint();
   }
 
+  /**
+   * Writes a palette entry to the reusable logical image buffer.
+   * @param {number} x Logical column.
+   * @param {number} y Logical row.
+   * @param {number} color Palette index.
+   */
   function putPixel(x, y, color) {
     const offset = (y * width + x) * 4;
     const [red, green, blue] = rgb[color];
@@ -176,6 +183,12 @@ export function createCanvas(canvas, send) {
   clear();
   return {
     clear, snapshot, points, acknowledge: preview.acknowledge,
+    /**
+     * Applies the drawer permission and selects settings for the next stroke.
+     * Revoking permission stops input and removes the preview.
+     * @param {boolean} enabled Whether the client is connected and allowed to draw.
+     * @param {Brush} selectedTool Current brush settings.
+     */
     configure(enabled, selectedTool) {
       if (!enabled) {
         finish(undefined, false);

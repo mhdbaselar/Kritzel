@@ -105,6 +105,9 @@ module.exports = class Game {
     }, 1000);
   }
 
+  /**
+   * Publishes the intermission clock and advances when it reaches zero.
+   */
   #waitForTurn() {
     this.#countdown('NextRound', 5, (remaining) => {
       if (remaining === 0) this.#nextTurn();
@@ -113,6 +116,7 @@ module.exports = class Game {
 
   /**
    * Selects the next connected drawer or advances the cycle when the queue is empty.
+   * A disconnected player keeps their slot until they reach the head of the queue.
    */
   #nextTurn() {
     while (this.#queue.length && !this.#players.includes(this.#queue[0])) this.#queue.shift();
@@ -212,6 +216,9 @@ module.exports = class Game {
     }
   }
 
+  /**
+   * Stops the phase timer and keeps the final rankings for players who join or resume later.
+   */
   #finish() {
     this.dispose();
     this.#phase = 'End';
@@ -315,31 +322,59 @@ module.exports = class Game {
     })).sort((a, b) => b.points - a.points);
   }
 
+  /**
+   * Sends the drawer their word options, or tells a guesser who is choosing.
+   * @param {Client} player Recipient of the role-specific message.
+   */
   #sendChoices(player) {
     if (player === this.#drawer) this.#send(player, responses.wordChoiceList, this.#choices);
     else this.#send(player, responses.choosingWordNotification, this.#drawer.getName());
   }
 
+  /**
+   * Sends the answer only to the drawer and the masked or partially revealed hint to guessers.
+   * @param {Client} player Recipient of the role-specific word.
+   */
   #sendHint(player) {
     this.#send(player, responses.word, player === this.#drawer ? this.#word : this.#hint.join(''));
   }
 
+  /**
+   * Publishes the server clock to the lobby or sends it privately during resumption.
+   * @param {Client} [player] Individual recipient.
+   */
   #sendClock(player) {
     const clock = { time: this.#time, timetype: this.#phase };
     if (player) this.#send(player, responses.clock, clock);
     else this.#broadcast(responses.clock, clock);
   }
 
+  /**
+   * Publishes the current and configured cycle count without altering the draw queue.
+   * @param {Client} [player] Individual recipient, or all players when omitted.
+   */
   #sendCycle(player) {
     const count = { current: this.#cycle, total: this.#totalCycles };
     if (player) this.#send(player, responses.cycleCount, count);
     else this.#broadcast(responses.cycleCount, count);
   }
 
+  /**
+   * Delivers a message privately to one player session.
+   * @param {Client} player Recipient.
+   * @param {string} type Protocol response identifier.
+   * @param {*} data JSON-compatible payload.
+   * @param {Object} [fields] Additional response properties.
+   */
   #send(player, type, data, fields) {
     this.#server.send(player.getCid(), type, data, fields);
   }
 
+  /**
+   * Publishes a common game message to the active lobby membership.
+   * @param {string} type Protocol response identifier.
+   * @param {*} data JSON-compatible payload.
+   */
   #broadcast(type, data) {
     this.#server.broadcast(this.#players, type, data);
   }
