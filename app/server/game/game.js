@@ -60,7 +60,7 @@ module.exports = class Game {
     this.#roundResults = [];
     this.#word = '';
     this.#drawer = null;
-    this.#board.clear();
+    this.#board.reset();
     this.#broadcast(responses.initWhiteCanvas, [0]);
     this.#sendCycle();
     this.sendUserList();
@@ -163,7 +163,7 @@ module.exports = class Game {
       .sort((a, b) => a.order - b.order).map(letter => letter.index);
     const revealInterval = Math.ceil(this.#drawSeconds / (Math.floor(word.length * 0.5) + 1));
 
-    this.#board.clear();
+    this.#board.reset();
     this.#broadcast(responses.initWhiteCanvas, [0]);
     this.#send(player, responses.removeWordChoiceList, null);
     for (const guesser of this.#players) {
@@ -188,7 +188,7 @@ module.exports = class Game {
    * Awards points in guess order, reveals the answer and schedules the next turn or final results.
    */
   #endRound() {
-    this.#board.endStroke();
+    this.#board.endTurn();
     this.#send(this.#drawer, responses.drawPermission, false);
     this.#roundResults = [];
     const guesserCount = Math.max(this.#answers.size, this.#players.length - 1);
@@ -295,7 +295,9 @@ module.exports = class Game {
     this.#sendClock(player);
     if (this.#phase === 'Word') this.#sendChoices(player);
     if (this.#phase === 'Draw') {
-      this.#send(player, responses.drawPermission, this.canDraw(player));
+      const canDraw = this.canDraw(player);
+      this.#send(player, responses.drawPermission, canDraw);
+      if (canDraw) this.#send(player, responses.undoAvailable, this.#board.canUndo);
       this.#sendHint(player);
     }
     if (this.#phase === 'NextRound' || this.#phase === 'End') {

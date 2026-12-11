@@ -7,12 +7,12 @@ import { responses as types, limits } from '../../shared/protocol.json';
  * @typedef {LobbySummary & {roundCount: number, roundTimer: number, isHost: boolean, canChat: boolean}} LobbyDetails
  * @typedef {{tool: "pen"|"eraser"|"fill", color: number, thickness: number}} Brush
  * @typedef {{time: number|"", timetype: "NextRound"|"Word"|"Draw"|"End"}} Clock
- * @typedef {{players: Player[], phase: string, clock: ?Clock, cycle: ?{current: number, total: number}, canDraw: boolean, chat: ChatMessage[], canChat: boolean, choices: string[], choosing: string, word: string, roundResults: ?{name: string, pointsAdded: number}[], gameResults: ?Player[]}} RoundState
+ * @typedef {{players: Player[], phase: string, clock: ?Clock, cycle: ?{current: number, total: number}, canDraw: boolean, canUndo: boolean, chat: ChatMessage[], canChat: boolean, choices: string[], choosing: string, word: string, roundResults: ?{name: string, pointsAdded: number}[], gameResults: ?Player[]}} RoundState
  * @typedef {RoundState & {language: string, username: string, view: string, connection: string, panel: string, lobbies: LobbySummary[], lobbyListStatus: string, lobby: ?LobbyDetails, tool: Brush, notice: ?{key: string, tone?: string}, pending: ?{kind: string}}} GameState
  * @returns {RoundState} Fresh per-game fields.
  */
 const game = () => ({
-  players: [], phase: 'waiting', clock: null, cycle: null, canDraw: false,
+  players: [], phase: 'waiting', clock: null, cycle: null, canDraw: false, canUndo: false,
   chat: [], canChat: true, choices: [], choosing: '', word: '', roundResults: null, gameResults: null
 });
 
@@ -74,7 +74,7 @@ export function updateFromMessage(state, message) {
     case types.clock: {
       if (data.timetype === state.phase) return { clock: data };
       const patch = { phase: data.timetype, clock: data };
-      if (data.timetype !== 'Draw') Object.assign(patch, { canDraw: false, canChat: true });
+      if (data.timetype !== 'Draw') Object.assign(patch, { canDraw: false, canUndo: false, canChat: true });
       if (data.timetype !== 'Word') Object.assign(patch, { choices: [], choosing: '' });
       if (data.timetype === 'NextRound' && state.phase === 'End') Object.assign(patch, { word: '', roundResults: null, gameResults: null });
       if (state.lobby && state.connection === 'connected') {
@@ -93,7 +93,9 @@ export function updateFromMessage(state, message) {
     case types.word:
       return { word: data ?? '' };
     case types.drawPermission:
-      return { canDraw: data };
+      return data ? { canDraw: true } : { canDraw: false, canUndo: false };
+    case types.undoAvailable:
+      return { canUndo: data };
     case types.roundResultList:
       return { roundResults: data };
     case types.endRoundResultList:

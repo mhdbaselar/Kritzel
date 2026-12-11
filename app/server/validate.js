@@ -13,7 +13,7 @@ const color = (value) => integer(value, 0, board.colors.length - 1);
 function validDraw(action) {
   if (!record(action)) return false;
   const { tool, x, y, thickness } = action;
-  if (tool === 'clear') return true;
+  if (tool === 'clear' || tool === 'undo') return true;
   const onBoard = integer(x, 0, board.width - 1) && integer(y, 0, board.height - 1);
   if (tool === 'fill') return onBoard && color(action.color);
   if (tool !== 'pen' && tool !== 'eraser') return false;

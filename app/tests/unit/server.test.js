@@ -29,6 +29,7 @@ describe('input validation', () => {
     expect(validDraw({ tool: 'pen', x: null, y: 1, color: 1, thickness: 2 })).toBe(false);
     expect(validDraw({ tool: 'pen', x: 5, y: 1, color: 8, thickness: 2 })).toBe(false);
     expect(validDraw({ tool: 'pen', x: 5, y: 1, color: 1, thickness: 8 })).toBe(false);
+    expect(validDraw({ tool: 'undo' })).toBe(true);
     expect(readRequest('null')).toBeNull();
     expect(readRequest('{')).toBeNull();
   });
@@ -61,6 +62,55 @@ describe('board', () => {
     expect(board.takePoints()).toEqual([]);
     expect(board.getBoard()[0]).toEqual(Array(8).fill(0));
   });
+
+  it('restores a full drawing in one undo after a clear and discards stale pixel deltas', () => {
+    const board = new Board(12, 8, 0);
+    board.fill(0, 0, 2);
+    board.draw(2, 1, 1, 1);
+    board.draw(6, 1, 1, 1);
+    const drawing = board.getBoard().map(row => [...row]);
+
+    expect(board.clear()).toBe(true);
+    expect(board.clear()).toBe(false);
+    expect(board.getBoard()).toEqual(Array.from({ length: 8 }, () => Array(12).fill(0)));
+    expect(board.undo()).toBe(true);
+    expect(board.getBoard()).toEqual(drawing);
+    expect(board.takePoints()).toEqual([]);
+
+    expect(board.undo()).toBe(true);
+    expect(board.getBoard()[1]).toEqual(Array(12).fill(2));
+    expect(board.undo()).toBe(true);
+    expect(board.getBoard()[1]).toEqual(Array(12).fill(0));
+    expect(board.canUndo).toBe(false);
+    expect(board.undo()).toBe(false);
+  });
+
+  it('undoes an interrupted eraser stroke and keeps the finished drawing when history expires', () => {
+    const board = new Board(12, 8, 0);
+    board.draw(2, 2, 1, 1);
+    board.draw(8, 2, 1, 1);
+    board.endStroke();
+    board.erase(3, 2, 1);
+    board.erase(7, 2, 1);
+    expect(board.getBoard()[2][5]).toBe(0);
+
+    expect(board.undo()).toBe(true);
+    expect(board.getBoard()[2].slice(2, 9)).toEqual(Array(7).fill(1));
+    expect(board.takePoints()).toEqual([]);
+    board.endTurn();
+    expect(board.undo()).toBe(false);
+    expect(board.getBoard()[2][5]).toBe(1);
+    board.reset();
+    expect(board.getBoard()[2][5]).toBe(0);
+  });
+
+  it('keeps only the thirty most recent undo actions', () => {
+    const board = new Board(1, 1, 0);
+    for (let action = 0; action < 33; action++) board.fill(0, 0, action % 7 + 1);
+    for (let action = 0; action < 30; action++) expect(board.undo()).toBe(true);
+    expect(board.undo()).toBe(false);
+    expect(board.getBoard()[0][0]).toBe(3);
+  });
 });
 
 describe('game rules', () => {
@@ -76,6 +126,35 @@ describe('game rules', () => {
     expect(lobby.start(guest)).toBe(false);
     expect(lobby.start(host)).toBe(true);
     expect(lobby.start(host)).toBe(false);
+  });
+
+  it('allows only the active drawer to clear and undo, and restores availability on reconnect', () => {
+    vi.useFakeTimers();
+    const server = { send: vi.fn(), broadcast: vi.fn() };
+    const lobby = new Lobby(server, 1, options);
+    lobby.add(host);
+    lobby.add(guest);
+    lobby.start(host);
+    vi.advanceTimersByTime(5000);
+    const [, , words] = server.send.mock.calls.find(([, type]) => type === responses.wordChoiceList);
+    lobby.setWord(words[0], host);
+    lobby.draw(host, { tool: 'pen', x: 12, y: 12, color: 1, thickness: 2 });
+    lobby.endStroke(guest);
+    expect(lobby.board.canUndo).toBe(false);
+    lobby.endStroke(host);
+
+    expect(lobby.draw(guest, { tool: 'clear' })).toBeNull();
+    expect(lobby.draw(guest, { tool: 'undo' })).toBeNull();
+    expect(lobby.board.getBoard()[12][12]).toBe(1);
+    expect(lobby.draw(host, { tool: 'clear' })).toBe(responses.initWhiteCanvas);
+    expect(lobby.board.getBoard()[12][12]).toBe(0);
+    expect(lobby.draw(host, { tool: 'undo' })).toBe(responses.canvas2D);
+    expect(lobby.board.getBoard()[12][12]).toBe(1);
+
+    lobby.sendReconnectData(host);
+    lobby.sendReconnectData(guest);
+    const undoMessages = server.send.mock.calls.filter(([, type]) => type === responses.undoAvailable);
+    expect(undoMessages.map(([cid, , available]) => [cid, available])).toEqual([[host.getCid(), true]]);
   });
 
   it('validates word choices, keeps answers private, awards points and rotates the drawer', () => {

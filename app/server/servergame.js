@@ -34,7 +34,7 @@ module.exports = class ServerGame {
   connect(client) {
     const lobby = this.#lobby(client);
     if (lobby?.players.includes(client)) {
-      lobby.board.endStroke();
+      lobby.endStroke(client);
       this.#sendJoinData(client, lobby);
     } else if (lobby?.hasSpace) {
       this.#enter(client, lobby);
@@ -104,9 +104,11 @@ module.exports = class ServerGame {
         if (!lobby.start(client)) this.#send(client, responses.error, 'cannotStart');
         break;
       case requests.draw: {
+        const couldUndo = lobby.board.canUndo;
         const snapshot = lobby.draw(client, body);
         if (snapshot === responses.initWhiteCanvas) this.#broadcast(lobby, snapshot, [0]);
         if (snapshot === responses.canvas2D) this.#broadcast(lobby, snapshot, lobby.board.getBoard());
+        if (couldUndo !== lobby.board.canUndo) this.#send(client, responses.undoAvailable, lobby.board.canUndo);
         break;
       }
       case requests.setWord:

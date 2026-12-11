@@ -35,7 +35,7 @@ const connection = createConnection({
   onStatus(status) {
     const patch = { connection: status };
     if (status === 'disconnected' || status === 'failed') {
-      Object.assign(patch, { canDraw: false, pending: null });
+      Object.assign(patch, { canDraw: false, canUndo: false, pending: null });
       if (store.get().lobbyListStatus === 'loading') patch.lobbyListStatus = 'error';
     }
     store.update(patch);
@@ -48,7 +48,7 @@ const renderShell = initShell(language => {
   store.update({ language });
 }, () => navigate('home'), () => connection.connect());
 const board = createCanvas(byId('canvas'), action => connection.send(requests.draw, action));
-const renderToolbar = initToolbar(tool => store.update({ tool: { ...store.get().tool, ...tool } }), () => board.clearRequest());
+const renderToolbar = initToolbar(tool => store.update({ tool: { ...store.get().tool, ...tool } }), board.command);
 const chat = initChat(message => send(requests.addChatMsg, { message }), () => notify('requestTimeout'));
 
 username.value = store.get().username;
@@ -286,10 +286,11 @@ function render(state, previous = {}) {
   if (languageChanged || state.lobby !== previous.lobby || state.players !== previous.players ||
       state.view !== previous.view || connectionChanged || state.pending !== previous.pending) renderWaiting(state, t);
 
-  if (state.canDraw !== previous.canDraw || state.tool !== previous.tool || connectionChanged) {
-    const enabled = state.connection === 'connected' && state.canDraw;
-    board.configure(enabled, state.tool);
-    renderToolbar(state.tool, enabled);
+  const canDraw = state.connection === 'connected' && state.canDraw;
+  const drawingChanged = state.canDraw !== previous.canDraw || state.tool !== previous.tool || connectionChanged;
+  if (drawingChanged) board.configure(canDraw, state.tool);
+  if (drawingChanged || state.canUndo !== previous.canUndo) {
+    renderToolbar(state.tool, canDraw, state.canUndo);
   }
   renderGame(state, previous, t, word => send(requests.setWord, word));
   if (languageChanged || state.chat !== previous.chat || state.canChat !== previous.canChat || connectionChanged ||

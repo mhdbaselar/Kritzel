@@ -41,6 +41,7 @@ async function chat(page, text, pressEnter = false) {
 
 const pixel = (page, x, y) => page.locator('#canvas').evaluate((canvas, { x, y }) =>
   [...canvas.getContext('2d').getImageData(Math.floor(x * canvas.width / 600), Math.floor(y * canvas.height / 400), 1, 1).data], { x, y });
+const drawing = page => page.locator('#canvas').evaluate(canvas => canvas.toDataURL());
 
 const viewports = [
   [320, 568], [360, 640], [390, 844], [430, 932], [844, 390],
@@ -77,6 +78,18 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
     await expect.poll(() => pixel(guest, 10, 10)).toEqual([255, 0, 0, 255]);
     await expect.poll(() => pixel(guest, 210, 100)).toEqual([0, 0, 0, 255]);
 
+    await expect.poll(() => pixel(page, 10, 10)).toEqual([255, 0, 0, 255]);
+    const beforeClear = await Promise.all([drawing(page), drawing(guest)]);
+    await expect(guest.getByRole('button', { name: 'Clear canvas' })).toBeHidden();
+    await expect(guest.getByRole('button', { name: 'Undo' })).toBeHidden();
+    await page.getByRole('button', { name: 'Clear canvas' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(() => pixel(page, 10, 10)).toEqual([255, 255, 255, 255]);
+    await expect.poll(() => pixel(guest, 210, 100)).toEqual([255, 255, 255, 255]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await drawing(page)) === beforeClear[0]).toBe(true);
+    await expect.poll(async () => (await drawing(guest)) === beforeClear[1]).toBe(true);
+
     await guest.locator('#chat-input').fill('Grüße 👋');
     for (const [width, height] of viewports) {
       await guest.setViewportSize({ width, height });
@@ -103,6 +116,8 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
     await expect(page.locator('#round-scores')).toContainText('+100 Points');
 
     const secondWord = await pickWord(guest);
+    const undo = guest.getByRole('button', { name: 'Undo', exact: true });
+    await expect(undo).toBeDisabled();
     const mobileBox = await guest.locator('#canvas').boundingBox();
     if (browserName === 'firefox') {
       await guest.mouse.click(mobileBox.x + mobileBox.width / 2, mobileBox.y + mobileBox.height / 2);
@@ -110,9 +125,13 @@ test('plays two turns across desktop and phone, including drawing, chat, resize 
       await guest.touchscreen.tap(mobileBox.x + mobileBox.width / 2, mobileBox.y + mobileBox.height / 2);
     }
     await expect.poll(() => pixel(page, 300, 200)).toEqual([0, 0, 0, 255]);
-    await guest.getByRole('button', { name: 'Clear', exact: true }).click();
-    await guest.getByRole('button', { name: 'Clear drawing', exact: true }).click();
+    await guest.getByRole('button', { name: 'Clear canvas' }).click();
     await expect.poll(() => pixel(page, 300, 200)).toEqual([255, 255, 255, 255]);
+    await undo.click();
+    await expect.poll(() => pixel(page, 300, 200)).toEqual([0, 0, 0, 255]);
+    await guest.keyboard.press('Control+z');
+    await expect.poll(() => pixel(page, 300, 200)).toEqual([255, 255, 255, 255]);
+    await expect(undo).toBeDisabled();
 
     await chat(page, secondWord, true);
     await expect(page.getByRole('heading', { name: 'Game results' })).toBeVisible();

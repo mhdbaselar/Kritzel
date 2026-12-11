@@ -36,6 +36,7 @@ const validators = {
   [types.clock]: data => record(data) && (data.timetype === 'End' ? data.time === '' :
     ['NextRound', 'Word', 'Draw'].includes(data.timetype) && integer(data.time, 0, limits.roundTimer[1])),
   [types.drawPermission]: data => typeof data === 'boolean',
+  [types.undoAvailable]: data => typeof data === 'boolean',
   [types.choosingWordNotification]: data => string(data, limits.name),
   [types.endChoosingWordNotification]: data => string(data, limits.name),
   [types.wordChoiceList]: data => list(data, 3, item => string(item)),

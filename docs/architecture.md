@@ -30,6 +30,10 @@ The server uses the existing 600 × 400 palette raster and integer line rasteriz
 
 The client retains the logical pixels in an offscreen canvas. Resizing changes the visible backing store according to the device pixel ratio and repaints the retained raster. The visible board keeps the 3:2 aspect ratio. Rendering uses the server's palette, with nearest-neighbor sampling so palette colors remain consistent across displays.
 
+The trash button sends a clear immediately. The server stores one undo snapshot for each completed pen or eraser stroke, fill, or clear that changes pixels. Undo restores the entire previous raster, drops any queued pixel deltas, and sends the restored board to all connected players. The current drawer can use the toolbar or Ctrl+Z / Cmd+Z outside editable fields. Both clear and undo go through the same server-side drawing permission check.
+
+The board stores up to 30 snapshots per lobby as flat byte arrays of palette indices. Each snapshot uses 240,000 bytes for the 600 × 400 board. The history uses at most 7.2 MB for stored actions, plus up to 240,000 bytes for an active stroke, excluding object overhead. A stroke captures the board on its first pixel change, so later pointer events reuse that snapshot. Full snapshots make large fills and clears straightforward to reverse. Small marks cost the same storage as large ones. The server discards the history when the turn ends.
+
 The server checks the current drawer, validates chosen words against the options it offered, and keeps the existing positional guess accuracy and base scoring rules. A timed-out word selection skips that turn. Accepted guesses are recorded in receipt order. They are announced as events without revealing the word in chat. The answer is shown at the end of the turn.
 
 ## Wire changes
@@ -40,6 +44,7 @@ Requests keep their original names and the `{ messageType, messageBody }` envelo
 - `lobbyList` adds a public invitation ID and status. `showLobbyContent` includes the room configuration and per-recipient permissions. `lobbyInfo` refreshes those details.
 - Player entries include the host flag. Chat includes `own` and `kind`, and the sender receives an acknowledgment through the same response type. An `error` response can report a rejected start or chat action.
 - Reconnect snapshots include the active clock, role-appropriate word data and available results. Image payloads keep the `pl`, `2d` and `initWhiteCanvas` formats.
+- `drawAction` accepts the new `undo` tool. A successful undo broadcasts the existing `2d` snapshot. The new `undoAvailable` boolean tells the drawer when the history is available, including after reconnect. The clear request and its `initWhiteCanvas` response keep their formats.
 
 ## Artwork
 

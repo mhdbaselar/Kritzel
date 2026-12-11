@@ -9,7 +9,7 @@ const { board, responses } = require('../../shared/protocol.json');
  * @typedef {import("../users/client.js")} Client
  * @typedef {{isPublic: boolean, code: ?string, lobbyName: string, roundCount: number, roundTimer: number, playerCount: number}} LobbySettings
  * @typedef {{lobbyID: number, inviteId: string, lobbyName: string, isPublic: boolean, currentPlayers: number, maxPlayers: number, status: "waiting"|"playing"}} LobbySummary
- * @typedef {{tool: "pen"|"eraser"|"fill"|"clear", x?: ?number, y?: ?number, color?: number, thickness?: number}} DrawAction
+ * @typedef {{tool: "pen"|"eraser"|"fill"|"clear"|"undo", x?: ?number, y?: ?number, color?: number, thickness?: number}} DrawAction
  */
 module.exports = class Lobby {
   uid = randomUUID();
@@ -107,19 +107,25 @@ module.exports = class Lobby {
    * Applies a validated drawing action only for the current drawer.
    * @param {Client} player Requesting player.
    * @param {DrawAction} action Validated logical drawing command.
-   * @returns {?string} Snapshot response type for a changed fill or clear, otherwise null.
+   * @returns {?string} Snapshot response type for a changed fill, clear or undo, otherwise null.
    */
   draw(player, action) {
     if (!this.#game.canDraw(player)) return null;
     const { tool, x, y, color, thickness } = action;
-    if (tool === 'clear') {
-      this.board.clear();
-      return responses.initWhiteCanvas;
-    }
+    if (tool === 'clear') return this.board.clear() ? responses.initWhiteCanvas : null;
+    if (tool === 'undo') return this.board.undo() ? responses.canvas2D : null;
     if (tool === 'fill') return this.board.fill(x, y, color) ? responses.canvas2D : null;
     if (tool === 'eraser') this.board.erase(x, y, thickness);
     if (tool === 'pen') this.board.draw(x, y, color, thickness);
     return null;
+  }
+
+  /**
+   * Completes a stroke when the drawer's connection is replaced. Other players' reconnects leave it active.
+   * @param {Client} player Player whose connection is being replaced.
+   */
+  endStroke(player) {
+    if (this.#game.canDraw(player)) this.board.endStroke();
   }
 
   /**

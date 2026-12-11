@@ -10,7 +10,7 @@ const rgb = colors.map(color => color.slice(1).match(/.{2}/g).map(channel => par
  * @typedef {{x: number, y: number, color: number}} Pixel
  * @param {HTMLCanvasElement} canvas Display canvas with a 2D context.
  * @param {function(Object): boolean} send Attempts to send a drawing command.
- * @returns {{clear: function(): void, snapshot: function(number[][]): void, points: function(Pixel[]): void, configure: function(boolean, Brush): void, clearRequest: function(): boolean}} Renderer and input controls.
+ * @returns {{clear: function(): void, snapshot: function(number[][]): void, points: function(Pixel[]): void, configure: function(boolean, Brush): void, command: function("clear"|"undo"): boolean}} Renderer and input controls.
  */
 export function createCanvas(canvas, send) {
   const logical = document.createElement('canvas');
@@ -160,10 +160,15 @@ export function createCanvas(canvas, send) {
       tool = selectedTool;
       canvas.dataset.active = String(enabled);
     },
-    clearRequest() {
+    /**
+     * Completes any active stroke before sending the board command over the same connection.
+     * @param {"clear"|"undo"} tool Requested operation.
+     * @returns {boolean} Whether the command was queued.
+     */
+    command(tool) {
       if (!allowed) return false;
       finish();
-      return send({ tool: 'clear' });
+      return send({ tool });
     }
   };
 }

@@ -7,6 +7,7 @@ Kritzel is a browser game for two or more players. One player picks a word and d
 - Create a public or code-protected lobby, join a listed room, or let Kritzel pick an open public room.
 - Copy an invitation link. Guests in a private lobby enter the access code separately.
 - Draw with a mouse, touch or stylus. Use the pen, eraser, fill tool, brush sizes and color palette.
+- Clear the canvas with the trash button. Undo restores the previous drawing in one step and keeps every player in sync. The current drawer can undo up to 30 actions per turn.
 - Chat or submit guesses with the browser's native input. See turn scores and the final rankings.
 - Change the interface between German and English and select a light or dark theme. The game uses a German dictionary.
 
@@ -91,4 +92,4 @@ Playwright builds and launches an isolated local production server. The scenario
 - A reconnect can restore the lobby while the backend still holds the session and a seat remains. Sessions are held for three minutes after disconnect, and a server restart clears in-memory lobbies. Other players can keep playing during the interruption.
 - The authoritative raster is 600 × 400 pixels. High-density displays render that raster at their physical resolution.
 - The host role passes to the next active member when the host leaves or disconnects. Invitations are valid for the lifetime of a room.
-- Synchronized undo, PWA installation and offline play are deferred. Real-phone keyboard and stylus behavior still need physical-device verification.
+- PWA installation and offline play are deferred. Real-phone keyboard and stylus behavior still need physical-device verification.

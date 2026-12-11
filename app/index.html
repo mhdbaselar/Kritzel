@@ -151,7 +151,18 @@
                   <option value="3" data-i18n="sizeMedium"></option>
                   <option value="6" data-i18n="sizeLarge"></option>
                 </select>
-                <button type="button" class="button small" id="clear" data-i18n="clear"></button>
+                <div class="tool-group">
+                  <button type="button" class="button icon" id="undo" data-label-key="undo" data-title-key="undo" aria-keyshortcuts="Control+Z Meta+Z" disabled>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>
+                    </svg>
+                  </button>
+                  <button type="button" class="button icon" id="clear" data-label-key="clear" data-title-key="clear">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>
+                    </svg>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -202,15 +213,6 @@
         <div class="actions right">
           <button type="button" class="button" data-close-dialog data-i18n="cancel"></button>
           <button type="submit" class="button primary" data-i18n="join"></button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="clear-dialog" aria-labelledby="clear-heading">
-      <form method="dialog">
-        <h2 id="clear-heading" data-i18n="clearTitle"></h2><p data-i18n="clearHelp"></p>
-        <div class="actions right">
-          <button value="cancel" class="button" autofocus data-i18n="cancel"></button>
-          <button value="clear" class="button danger" data-i18n="clearConfirm"></button>
         </div>
       </form>
     </dialog>

@@ -77,7 +77,6 @@ small, .muted, .lead { color: var(--muted); }
 .button:not(:disabled):hover { background: var(--soft); border-color: var(--focus); }
 .button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .button.primary:not(:disabled):hover { background: var(--accent-hover); border-color: transparent; }
-.button.danger { background: var(--danger-bg); color: var(--danger); }
 .button.small { padding-inline: .62rem; font-size: .88rem; }
 .button.icon { min-width: var(--control); padding-inline: .5rem; }
 .button[aria-pressed="true"], .button[aria-current="true"] { border-color: var(--focus); background: var(--soft); color: var(--accent); }

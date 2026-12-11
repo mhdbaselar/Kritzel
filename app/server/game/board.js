@@ -1,3 +1,5 @@
+const undoLimit = 30;
+
 /**
  * Stores the authoritative raster and the latest changed color at each pixel.
  * @typedef {{x: number, y: number, color: number}} Pixel
@@ -11,6 +13,10 @@ module.exports = class Board {
   #previousPoint = null;
   #points = new Map();
   #fillQueue;
+  /** @type {Uint8Array[]} */
+  #undo = [];
+  /** @type {Uint8Array|null} */
+  #strokeBefore = null;
 
   /**
    * Creates a board initialized to a palette color.
@@ -22,7 +28,7 @@ module.exports = class Board {
     this.#width = width;
     this.#height = height;
     this.#initialColor = initialColor;
-    this.clear();
+    this.reset();
   }
 
   /**
@@ -71,20 +77,66 @@ module.exports = class Board {
   }
 
   /**
-   * Drops the previous point so the next stroke begins separately.
+   * Completes the current stroke as a single action if it changed pixels.
    */
   endStroke() {
     this.#previousPoint = null;
+    if (this.#strokeBefore) {
+      this.#remember(this.#strokeBefore);
+      this.#strokeBefore = null;
+    }
   }
 
   /**
-   * Restores the initial background and discards deltas superseded by the clear.
+   * Releases the finished turn's history without changing its final drawing or pending deltas.
+   */
+  endTurn() {
+    this.#previousPoint = null;
+    this.#strokeBefore = null;
+    this.#undo.length = 0;
+  }
+
+  /**
+   * Starts with the initial background and an empty undo history.
+   */
+  reset() {
+    this.#canvas = Array.from({ length: this.#height }, () => Array(this.#width));
+    this.#wipe();
+    this.endTurn();
+  }
+
+  /**
+   * Clears the board as one undoable action. Clearing an empty board is a no-op.
+   * @returns {boolean} Whether pixels changed.
    */
   clear() {
-    this.#backgroundColor = this.#initialColor;
-    this.#canvas = Array.from({ length: this.#height }, () => Array(this.#width).fill(this.#initialColor));
-    this.#points.clear();
     this.endStroke();
+    if (!this.#canvas.some(row => row.some(color => color !== this.#initialColor))) return false;
+    this.#remember(this.#capture());
+    this.#wipe();
+    return true;
+  }
+
+  /**
+   * Restores the board before the latest action and invalidates queued pixel deltas.
+   * An interrupted stroke is completed before looking up that action.
+   * @returns {boolean} Whether a snapshot was restored.
+   */
+  undo() {
+    this.endStroke();
+    const snapshot = this.#undo.pop();
+    if (!snapshot) return false;
+    for (let y = 0; y < this.#height; y++) {
+      const row = this.#canvas[y];
+      for (let x = 0; x < this.#width; x++) row[x] = snapshot[y * this.#width + x];
+    }
+    this.#points.clear();
+    return true;
+  }
+
+  /** @returns {boolean} Whether there is a completed action to undo. */
+  get canUndo() {
+    return this.#undo.length > 0;
   }
 
   /**
@@ -99,6 +151,7 @@ module.exports = class Board {
     const previousColor = this.#canvas[y][x];
     if (color === previousColor) return false;
 
+    this.#remember(this.#capture());
     const queue = this.#fillQueue ??= new Int32Array(this.#width * this.#height);
     let tail = 0;
     const visit = (px, py) => {
@@ -139,10 +192,18 @@ module.exports = class Board {
     return points;
   }
 
+  /**
+   * Saves the board on the first actual pixel change of a stroke and queues changed pixels.
+   * @param {number} x Brush center column.
+   * @param {number} y Brush center row.
+   * @param {number} color Palette index to paint.
+   * @param {number} thickness Brush radius in logical pixels.
+   */
   #drawPoint(x, y, color, thickness) {
     for (let py = Math.max(0, y - thickness + 1); py < Math.min(this.#height, y + thickness); py++) {
       for (let px = Math.max(0, x - thickness + 1); px < Math.min(this.#width, x + thickness); px++) {
         if ((px - x) ** 2 + (py - y) ** 2 >= thickness ** 2 || this.#canvas[py][px] === color) continue;
+        this.#strokeBefore ??= this.#capture();
         this.#canvas[py][px] = color;
         const index = py * this.#width + px;
         const point = this.#points.get(index);
@@ -150,5 +211,33 @@ module.exports = class Board {
         else this.#points.set(index, { x: px, y: py, color });
       }
     }
+  }
+
+  /**
+   * Copies the palette raster into a flat buffer to keep each snapshot to one byte per pixel.
+   * @returns {Uint8Array} Colors in row-major order.
+   */
+  #capture() {
+    const snapshot = new Uint8Array(this.#width * this.#height);
+    for (let y = 0; y < this.#height; y++) snapshot.set(this.#canvas[y], y * this.#width);
+    return snapshot;
+  }
+
+  /**
+   * Appends an action and evicts the oldest entry when the history is full.
+   * @param {Uint8Array} snapshot Board immediately before that action.
+   */
+  #remember(snapshot) {
+    if (this.#undo.length === undoLimit) this.#undo.shift();
+    this.#undo.push(snapshot);
+  }
+
+  /**
+   * Restores the background and discards deltas superseded by the clear.
+   */
+  #wipe() {
+    this.#backgroundColor = this.#initialColor;
+    for (const row of this.#canvas) row.fill(this.#initialColor);
+    this.#points.clear();
   }
 };
