@@ -6,7 +6,7 @@
   "offlineAction": "You need a connection for this.", "requestTimeout": "The server did not respond. Try again.",
   "heroLine1": "Draw.", "heroLine2": "Guess. Laugh.",
   "intro": "One player draws and everyone else guesses. Bring your friends and see who can recognize the most words.",
-  "heroAlt": "Crayon drawing of an astronaut cat riding a skateboard",
+  "heroAlt": "Crayon drawing of a house with a purple roof and yellow windows",
   "username": "Your name", "namePlaceholder": "e.g. Doodlebug", "invalidName": "Enter a name between 1 and 20 characters.",
   "joinLobbies": "Join a lobby", "createLobby": "Create a lobby", "home": "Home",
   "howTo": "How to play", "howDraw": "Draw", "howDrawText": "Pick a word and draw it for the other players.",
